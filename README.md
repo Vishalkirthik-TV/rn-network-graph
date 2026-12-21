@@ -60,7 +60,7 @@ Rules: IDs must be non-empty strings; duplicate node or edge IDs keep the first 
 
 ## Try the example
 
-The `example/` folder is an Expo app. Milestone 1 is a static five-node preview that proves the rendering stack works on Android and iOS.
+The `example/` folder is an Expo app. It shows the Milestone 1 static five-node preview, plus a Milestone 2 validator lab that imports the built package and runs `validateGraph()` on sample graphs you can tap through.
 
 ```bash
 git clone https://github.com/Vishalkirthik-TV/rn-network-graph.git

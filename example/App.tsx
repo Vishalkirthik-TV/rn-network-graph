@@ -1,6 +1,8 @@
 import { StatusBar } from 'expo-status-bar';
+import { useState } from 'react';
 import {
   Platform,
+  Pressable,
   SafeAreaView,
   ScrollView,
   StatusBar as NativeStatusBar,
@@ -9,14 +11,16 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { validateGraph } from 'rn-network-graph';
+import type { GraphEdge, GraphNode } from 'rn-network-graph';
 import Svg, { Line } from 'react-native-svg';
 
 /**
- * Milestone 1 preview.
+ * Milestone 1 + 2 preview.
  *
- * This screen deliberately renders a hand-placed graph without using the
- * library yet. Its job is to prove that the Expo toolchain and
- * `react-native-svg` work on both platforms before we build the engine.
+ * The canvas is a hand-placed graph that proves the native rendering stack.
+ * The validator lab below imports the built `rn-network-graph` package and
+ * calls `validateGraph()` on tap-friendly sample data.
  */
 type PreviewNode = {
   id: string;
@@ -47,10 +51,69 @@ const PREVIEW_EDGES: ReadonlyArray<readonly [string, string]> = [
   ['engine', 'physics'],
 ];
 
+type ValidatorSample = {
+  id: string;
+  label: string;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+};
+
+const VALIDATOR_SAMPLES: ValidatorSample[] = [
+  {
+    id: 'clean',
+    label: 'Clean',
+    nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+    edges: [
+      { id: 'e1', source: 'a', target: 'b' },
+      { id: 'e2', source: 'b', target: 'c' },
+    ],
+  },
+  {
+    id: 'dangling',
+    label: 'Dangling edge',
+    nodes: [{ id: 'a' }, { id: 'b' }],
+    edges: [
+      { id: 'e1', source: 'a', target: 'b' },
+      { id: 'e2', source: 'a', target: 'missing' },
+    ],
+  },
+  {
+    id: 'duplicate',
+    label: 'Duplicate ID',
+    nodes: [
+      { id: 'a', label: 'first' },
+      { id: 'b' },
+      { id: 'a', label: 'second' },
+    ],
+    edges: [{ id: 'e1', source: 'a', target: 'b' }],
+  },
+  {
+    id: 'self-loop',
+    label: 'Self-loop',
+    nodes: [{ id: 'a' }, { id: 'b' }],
+    edges: [{ id: 'e1', source: 'a', target: 'a' }],
+  },
+  {
+    id: 'mixed',
+    label: 'Mixed',
+    nodes: [{ id: 'a' }, { id: 'b' }, { id: 'a' }],
+    edges: [
+      { id: 'e1', source: 'a', target: 'ghost' },
+      { id: 'e2', source: 'a', target: 'a' },
+      { id: 'e3', source: 'a', target: 'b' },
+    ],
+  },
+];
+
 export default function App() {
   const { width: screenWidth } = useWindowDimensions();
   const canvasWidth = Math.min(screenWidth - 40, 420);
   const canvasHeight = Math.round(Math.min(Math.max(canvasWidth * 1.12, 390), 470));
+  const [activeSampleId, setActiveSampleId] = useState('dangling');
+  const activeSample =
+    VALIDATOR_SAMPLES.find((sample) => sample.id === activeSampleId) ??
+    VALIDATOR_SAMPLES[0]!;
+  const validation = validateGraph(activeSample.nodes, activeSample.edges);
 
   const positionedNodes = PREVIEW_NODES.map((node) => ({
     ...node,
@@ -160,6 +223,95 @@ export default function App() {
             <Text style={styles.chip}>Expo Go ready</Text>
             <Text style={styles.chip}>TypeScript</Text>
             <Text style={styles.chip}>iOS + Android</Text>
+          </View>
+        </View>
+
+        <View style={[styles.lab, { width: canvasWidth }]}>
+          <View style={styles.labTopRow}>
+            <Text style={styles.labEyebrow}>MILESTONE 2 · DATA MODEL</Text>
+            <Text style={styles.labFn}>validateGraph()</Text>
+          </View>
+          <Text style={styles.labTitle}>Try the validator</Text>
+          <Text style={styles.labBody}>
+            Tap a sample. It calls{' '}
+            <Text style={styles.code}>validateGraph()</Text> from the built{' '}
+            <Text style={styles.code}>rn-network-graph</Text> package and lists
+            every rejected node or edge.
+          </Text>
+
+          <View style={styles.samples}>
+            {VALIDATOR_SAMPLES.map((sample) => {
+              const selected = sample.id === activeSample.id;
+              return (
+                <Pressable
+                  key={sample.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => setActiveSampleId(sample.id)}
+                  style={({ pressed }) => [
+                    styles.sampleChip,
+                    selected && styles.sampleChipSelected,
+                    pressed && styles.sampleChipPressed,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.sampleChipText,
+                      selected && styles.sampleChipTextSelected,
+                    ]}
+                  >
+                    {sample.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View
+            style={[
+              styles.result,
+              validation.valid ? styles.resultValid : styles.resultInvalid,
+            ]}
+          >
+            <View style={styles.resultHeader}>
+              <View
+                style={[
+                  styles.resultDot,
+                  {
+                    backgroundColor: validation.valid
+                      ? '#34D399'
+                      : '#FB7185',
+                  },
+                ]}
+              />
+              <Text style={styles.resultStatus}>
+                {validation.valid
+                  ? 'valid'
+                  : `${validation.issues.length} ${
+                      validation.issues.length === 1 ? 'issue' : 'issues'
+                    }`}
+              </Text>
+              <Text style={styles.resultMeta}>
+                {activeSample.nodes.length} nodes · {activeSample.edges.length}{' '}
+                edges
+              </Text>
+            </View>
+
+            {validation.valid ? (
+              <Text style={styles.resultEmpty}>
+                No rejected items. This graph is ready for the layout engine.
+              </Text>
+            ) : (
+              validation.issues.map((issue, index) => (
+                <View
+                  key={`${issue.code}-${issue.index}-${index}`}
+                  style={styles.issue}
+                >
+                  <Text style={styles.issueCode}>{issue.code}</Text>
+                  <Text style={styles.issueMessage}>{issue.message}</Text>
+                </View>
+              ))
+            )}
           </View>
         </View>
       </ScrollView>
@@ -303,5 +455,134 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: '#12203A',
     overflow: 'hidden',
+  },
+  lab: {
+    marginTop: 16,
+    padding: 18,
+    borderRadius: 20,
+    backgroundColor: '#0D1626',
+    borderWidth: 1,
+    borderColor: '#1B2A44',
+  },
+  labTopRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 12,
+  },
+  labEyebrow: {
+    color: '#9FB4D0',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
+  labFn: {
+    color: '#C4B5FD',
+    fontSize: 10,
+    fontWeight: '700',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: '#17143A',
+    overflow: 'hidden',
+  },
+  labTitle: {
+    color: '#F1F5F9',
+    fontSize: 18,
+    fontWeight: '700',
+    marginBottom: 6,
+  },
+  labBody: {
+    color: '#94A3B8',
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  samples: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 16,
+    marginBottom: 16,
+  },
+  sampleChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: '#111C31',
+    borderWidth: 1,
+    borderColor: '#223554',
+  },
+  sampleChipSelected: {
+    backgroundColor: '#2B235B',
+    borderColor: '#8B7CF6',
+  },
+  sampleChipPressed: {
+    opacity: 0.7,
+  },
+  sampleChipText: {
+    color: '#B6C5DA',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  sampleChipTextSelected: {
+    color: '#EDE9FE',
+  },
+  result: {
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    backgroundColor: '#0A1120',
+  },
+  resultValid: {
+    borderColor: 'rgba(52, 211, 153, 0.35)',
+  },
+  resultInvalid: {
+    borderColor: 'rgba(251, 113, 133, 0.35)',
+  },
+  resultHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  resultDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  resultStatus: {
+    color: '#E2E8F0',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  resultMeta: {
+    color: '#7C8DA6',
+    fontSize: 11,
+    marginLeft: 'auto',
+  },
+  resultEmpty: {
+    color: '#94A3B8',
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 10,
+  },
+  issue: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#1E2C44',
+  },
+  issueCode: {
+    color: '#FDA4AF',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+    marginBottom: 4,
+  },
+  issueMessage: {
+    color: '#CBD5E1',
+    fontSize: 12,
+    lineHeight: 18,
   },
 });
