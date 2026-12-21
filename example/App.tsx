@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -11,54 +11,22 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { ForceSimulation, validateGraph } from 'rn-network-graph';
+import { NetworkGraph, validateGraph } from 'rn-network-graph';
 import type { GraphEdge, GraphNode } from 'rn-network-graph';
-import Svg, { Line } from 'react-native-svg';
+import { DEMO_EDGES, DEMO_NODES } from './demoGraph';
 
 /**
- * Milestone 3 preview.
+ * Milestone 4 preview.
  *
- * The canvas in the header is laid out live by `ForceSimulation` imported from
- * the built `rn-network-graph` package: every animation frame advances the
- * engine until the layout cools down.
+ * The canvas in the header is a `<NetworkGraph />` imported from the built
+ * `rn-network-graph` package. Edges and arrowheads are drawn as SVG inside one
+ * `react-native-svg` `<Svg>`; every node is a small native view dot with its
+ * label beside it. The layout animates from the deterministic golden-angle
+ * spiral until the force simulation cools.
  *
  * The validator lab below imports `validateGraph()` from the same package and
  * checks sample graphs on tap.
  */
-
-// An intentionally irregular 8-node network: Core links to four nodes, the
-// validator is a leaf off Layout, and Render/Physics both link to Theme.
-// Uneven degrees keep the force layout organic instead of geometric.
-const PREVIEW_NODES: GraphNode[] = [
-  { id: 'layout', label: 'Layout', radius: 30, color: '#22D3EE' },
-  { id: 'renderer', label: 'Render', radius: 30, color: '#A78BFA' },
-  { id: 'interaction', label: 'Input', radius: 28, color: '#FB7185' },
-  { id: 'engine', label: 'Core', radius: 38, color: '#FBBF24' },
-  { id: 'physics', label: 'Physics', radius: 29, color: '#34D399' },
-  { id: 'gestures', label: 'Touch', radius: 26, color: '#60A5FA' },
-  { id: 'validator', label: 'Check', radius: 24, color: '#F97316' },
-  { id: 'theme', label: 'Theme', radius: 26, color: '#E879F9' },
-];
-
-const PREVIEW_EDGES: GraphEdge[] = (
-  [
-    ['engine', 'layout'],
-    ['engine', 'renderer'],
-    ['engine', 'physics'],
-    ['engine', 'gestures'],
-    ['layout', 'renderer'],
-    ['layout', 'validator'],
-    ['renderer', 'interaction'],
-    ['renderer', 'theme'],
-    ['interaction', 'physics'],
-    ['interaction', 'gestures'],
-    ['physics', 'theme'],
-  ] as const
-).map(([source, target], index) => ({
-  id: `preview-e${index}`,
-  source,
-  target,
-}));
 
 type ValidatorSample = {
   id: string;
@@ -130,59 +98,25 @@ export default function App() {
     VALIDATOR_SAMPLES[0]!;
   const validation = validateGraph(activeSample.nodes, activeSample.edges);
 
-  const simulationRef = useRef<ForceSimulation | null>(null);
-  const ticksRef = useRef(0);
+  // Remounting the component with a new `key` starts a fresh simulation from
+  // the seeded starting positions — that is what Replay and Next seed do.
   const [seed, setSeed] = useState(MIN_SEED);
   const [runId, setRunId] = useState(0);
-  const [, forceRender] = useReducer((count: number) => count + 1, 0);
-
-  useEffect(() => {
-    const simulation = new ForceSimulation({
-      nodes: PREVIEW_NODES,
-      edges: PREVIEW_EDGES,
-      width: canvasWidth,
-      height: canvasHeight,
-      // A little more gravity than the default keeps eight large nodes
-      // comfortably inside phone-width canvases.
-      config: { seed, gravity: 0.011 },
-    });
-    simulationRef.current = simulation;
-    ticksRef.current = 0;
-    forceRender();
-
-    let frameId: number | null = null;
-    let cancelled = false;
-    const step = () => {
-      frameId = null;
-      if (cancelled) {
-        return;
-      }
-      ticksRef.current += 1;
-      const active = simulation.tick();
-      forceRender();
-      if (active) {
-        frameId = requestAnimationFrame(step);
-      }
-    };
-    frameId = requestAnimationFrame(step);
-
-    return () => {
-      cancelled = true;
-      if (frameId !== null) {
-        cancelAnimationFrame(frameId);
-      }
-      if (simulationRef.current === simulation) {
-        simulationRef.current = null;
-      }
-    };
-  }, [canvasWidth, canvasHeight, seed, runId]);
-
-  const simulation = simulationRef.current;
-  const running = simulation?.active ?? false;
-  const alpha = simulation?.alpha ?? 0;
-  const ticks = ticksRef.current;
+  const [animate, setAnimate] = useState(true);
+  const [showEdgeLabels, setShowEdgeLabels] = useState(false);
 
   const nextSeed = seed >= MAX_SEED ? MIN_SEED : seed + 1;
+
+  const replay = () => setRunId((value) => value + 1);
+
+  const toggleAnimate = () => {
+    if (!animate) {
+      // Turning animation back on replays from the spiral, because the
+      // existing simulation has already cooled down.
+      replay();
+    }
+    setAnimate(!animate);
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -196,11 +130,11 @@ export default function App() {
             <View style={styles.eyebrow}>
               <View style={styles.eyebrowDot} />
               <Text style={styles.eyebrowText}>
-                MILESTONE 3 · FORCE SIMULATION
+                MILESTONE 4 · SVG RENDERING
               </Text>
             </View>
             <View style={styles.countPill}>
-              <Text style={styles.countPillText}>8 nodes · 11 edges</Text>
+              <Text style={styles.countPillText}>24 nodes · 33 edges</Text>
             </View>
           </View>
           <Text style={styles.title}>rn-network-graph</Text>
@@ -210,80 +144,30 @@ export default function App() {
           </Text>
         </View>
 
-        <View
-          style={[
-            styles.canvas,
-            { width: canvasWidth, height: canvasHeight },
-          ]}
-        >
-          {simulation ? (
-            <>
-              <Svg
-                width={canvasWidth}
-                height={canvasHeight}
-                style={StyleSheet.absoluteFill}
-                pointerEvents="none"
-              >
-                {simulation.edges.map(({ id, source, target, edge }) => (
-                  <Line
-                    key={id}
-                    x1={source.x}
-                    y1={source.y}
-                    x2={target.x}
-                    y2={target.y}
-                    stroke={edge.color ?? '#8FA3BF'}
-                    strokeOpacity={0.42}
-                    strokeWidth={edge.directed ? 1.8 : 1.5}
-                    strokeLinecap="round"
-                  />
-                ))}
-              </Svg>
-
-              {simulation.nodes.map((node) => {
-                const { label, color } = node.graphNode;
-                const size = node.radius * 2;
-                return (
-                  <View
-                    key={node.id}
-                    accessibilityRole="image"
-                    accessibilityLabel={`${label ?? node.id} node`}
-                    style={[
-                      styles.node,
-                      {
-                        left: node.x - node.radius,
-                        top: node.y - node.radius,
-                        width: size,
-                        height: size,
-                        borderRadius: node.radius,
-                        backgroundColor: color ?? '#22D3EE',
-                        shadowColor: color ?? '#22D3EE',
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.nodeLabel,
-                        size >= 72 && styles.nodeLabelLarge,
-                      ]}
-                    >
-                      {label ?? node.id}
-                    </Text>
-                  </View>
-                );
-              })}
-            </>
-          ) : null}
-        </View>
+        <NetworkGraph
+          key={`${seed}-${runId}`}
+          nodes={DEMO_NODES}
+          edges={DEMO_EDGES}
+          width={canvasWidth}
+          height={canvasHeight}
+          // Slightly more gravity than the default keeps 24 nodes inside
+          // phone-width canvases; the default nodeRadius is already 6 px.
+          config={{ seed, gravity: 0.01 }}
+          animate={animate}
+          showEdgeLabels={showEdgeLabels}
+          style={styles.canvas}
+          testID="demo-graph"
+        />
 
         <View style={[styles.controls, { width: canvasWidth }]}>
           <View style={styles.statusBlock}>
             <Text style={styles.statusEyebrow}>
-              {running ? 'SIMULATING' : 'SETTLED'} · SEED {seed}
+              FORCE LAYOUT · SEED {seed}
             </Text>
             <Text style={styles.statusText}>
-              {running
-                ? `alpha ${alpha.toFixed(3)} · tick ${ticks}`
-                : `${ticks} ticks to cool · alpha ${alpha.toFixed(3)}`}
+              {animate
+                ? 'Replay restarts the layout from its starting spiral'
+                : 'Animation off — layouts render already settled'}
             </Text>
           </View>
           <View style={styles.controlButtons}>
@@ -301,7 +185,7 @@ export default function App() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Replay the layout from the start"
-              onPress={() => setRunId((value) => value + 1)}
+              onPress={replay}
               style={({ pressed }) => [
                 styles.controlButton,
                 styles.controlButtonPrimary,
@@ -320,19 +204,75 @@ export default function App() {
           </View>
         </View>
 
+        <View style={[styles.toggles, { width: canvasWidth }]}>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: animate }}
+            accessibilityLabel="Animate the layout"
+            onPress={toggleAnimate}
+            style={({ pressed }) => [
+              styles.toggleChip,
+              animate && styles.toggleChipOn,
+              pressed && styles.controlButtonPressed,
+            ]}
+          >
+            <View
+              style={[styles.toggleDot, animate && styles.toggleDotOn]}
+            />
+            <Text
+              style={[
+                styles.toggleChipText,
+                animate && styles.toggleChipTextOn,
+              ]}
+            >
+              {animate ? 'Animate on' : 'Animate off'}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: showEdgeLabels }}
+            accessibilityLabel="Show edge labels"
+            onPress={() => setShowEdgeLabels((value) => !value)}
+            style={({ pressed }) => [
+              styles.toggleChip,
+              showEdgeLabels && styles.toggleChipOn,
+              pressed && styles.controlButtonPressed,
+            ]}
+          >
+            <View
+              style={[
+                styles.toggleDot,
+                showEdgeLabels && styles.toggleDotOn,
+              ]}
+            />
+            <Text
+              style={[
+                styles.toggleChipText,
+                showEdgeLabels && styles.toggleChipTextOn,
+              ]}
+            >
+              {showEdgeLabels ? 'Edge labels on' : 'Edge labels off'}
+            </Text>
+          </Pressable>
+        </View>
+
         <View style={[styles.notes, { width: canvasWidth }]}>
           <Text style={styles.notesTitle}>What you are looking at</Text>
           <Text style={styles.notesBody}>
-            Eight nodes and eleven edges with uneven connections laid out live
-            by <Text style={styles.code}>ForceSimulation</Text> from{' '}
-            <Text style={styles.code}>rn-network-graph</Text>. Each frame ticks
-            pairwise repulsion, edge springs, gravity, damping and collision
-            until the layout cools. Same seed, same picture.
+            Twenty-four nodes and thirty-three edges in five colour-coded
+            clusters, rendered by{' '}
+            <Text style={styles.code}>&lt;NetworkGraph /&gt;</Text> from{' '}
+            <Text style={styles.code}>rn-network-graph</Text>. Edges and
+            arrowheads are SVG inside one{' '}
+            <Text style={styles.code}>react-native-svg</Text> canvas; each node
+            is a small native dot with its label beside it. Press Replay to
+            restart the deterministic force layout from its starting spiral and
+            watch it cool.
           </Text>
           <View style={styles.chips}>
+            <Text style={styles.chip}>SVG edges</Text>
+            <Text style={styles.chip}>Native dots</Text>
             <Text style={styles.chip}>Force-directed</Text>
-            <Text style={styles.chip}>Deterministic</Text>
-            <Text style={styles.chip}>Pure TypeScript</Text>
             <Text style={styles.chip}>No WebView</Text>
           </View>
         </View>
@@ -507,26 +447,6 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     borderWidth: 1,
     borderColor: '#1B2A44',
-    backgroundColor: '#0B1322',
-    overflow: 'hidden',
-  },
-  node: {
-    position: 'absolute',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowOpacity: 0.55,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 6,
-  },
-  nodeLabel: {
-    color: '#07101E',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.2,
-  },
-  nodeLabelLarge: {
-    fontSize: 14,
   },
   controls: {
     flexDirection: 'row',
@@ -578,6 +498,45 @@ const styles = StyleSheet.create({
   },
   controlButtonPrimaryText: {
     color: '#EDE9FE',
+  },
+  toggles: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+  },
+  toggleChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: '#0D1626',
+    borderWidth: 1,
+    borderColor: '#1B2A44',
+  },
+  toggleChipOn: {
+    backgroundColor: '#12243F',
+    borderColor: '#356093',
+  },
+  toggleDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 7,
+    backgroundColor: '#3F5068',
+  },
+  toggleDotOn: {
+    backgroundColor: '#34D399',
+  },
+  toggleChipText: {
+    color: '#8FA3BF',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  toggleChipTextOn: {
+    color: '#E2E8F0',
   },
   notes: {
     marginTop: 16,

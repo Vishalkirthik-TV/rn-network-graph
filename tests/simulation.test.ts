@@ -121,7 +121,7 @@ describe('ForceSimulation basics', () => {
       linkDistance: 100,
       linkStrength: 0.08,
       damping: 0.85,
-      nodeRadius: 16,
+      nodeRadius: 6,
       collisionPadding: 8,
       alphaDecay: 0.0228,
       alphaMin: 0.001,
@@ -216,7 +216,7 @@ describe('initial placement and configuration', () => {
       y: 250,
       vx: 0,
       vy: 0,
-      radius: 16,
+      radius: 6,
     });
 
     settle(simulation);

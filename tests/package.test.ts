@@ -21,13 +21,28 @@ describe('package entry point', () => {
       linkDistance: 100,
       linkStrength: 0.08,
       damping: 0.85,
-      nodeRadius: 16,
+      nodeRadius: 6,
       collisionPadding: 8,
       alphaDecay: 0.0228,
       alphaMin: 0.001,
       seed: 1,
     });
     expect(Object.isFrozen(defaults)).toBe(true);
+  });
+
+  it('exposes the SVG renderer component and its default theme', () => {
+    expect(typeof publicApi.NetworkGraph).toBe('function');
+
+    const theme = publicApi.DEFAULT_NETWORK_GRAPH_THEME;
+    expect(Object.isFrozen(theme)).toBe(true);
+    expect(theme).toMatchObject({
+      background: '#0F141C',
+      node: '#7DD3FC',
+      edge: '#7C8DA6',
+      edgeOpacity: 0.36,
+      edgeWidth: 1.25,
+      labelFontSize: 11,
+    });
   });
 
   it('accepts the documented node and edge shapes', () => {

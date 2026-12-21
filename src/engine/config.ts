@@ -13,7 +13,9 @@ export const DEFAULT_FORCE_CONFIG: Readonly<ForceConfig> = Object.freeze({
   linkStrength: 0.08,
   gravity: 0.006,
   damping: 0.85,
-  nodeRadius: 16,
+  // Matches the small-dot default rendering (<NetworkGraph /> draws dots of
+  // this radius when a node has no `radius` of its own).
+  nodeRadius: 6,
   collisionPadding: 8,
   alphaDecay: 0.0228,
   alphaMin: 0.001,

@@ -1,0 +1,231 @@
+import { useCallback, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import type { LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
+import Svg from 'react-native-svg';
+import type { ForceConfig } from '../engine/types';
+import { useForceSimulation } from '../hooks/useForceSimulation';
+import { GraphEdges } from '../renderer/GraphEdges';
+import { GraphNodes } from '../renderer/GraphNodes';
+import { resolveNetworkGraphTheme } from '../renderer/theme';
+import type { NetworkGraphTheme } from '../renderer/theme';
+import type { GraphEdge, GraphNode } from '../types';
+
+const DEFAULT_VIEWPORT_HEIGHT = 320;
+const SIZE_EPSILON = 0.5;
+
+/** Props for the `<NetworkGraph />` component. */
+export interface NetworkGraphProps {
+  /** Graph nodes. Invalid entries are skipped automatically. */
+  nodes: readonly GraphNode[];
+  /** Graph edges. Invalid entries are skipped automatically. */
+  edges: readonly GraphEdge[];
+  /**
+   * Viewport width in pixels. When omitted, the component fills its container
+   * width and measures it with `onLayout`.
+   */
+  width?: number;
+  /**
+   * Viewport height in pixels. When omitted, the component measures its
+   * container height (320 by default if no style gives it one).
+   */
+  height?: number;
+  /** Optional overrides for the default force configuration. */
+  config?: Partial<ForceConfig>;
+  /**
+   * Animate the layout until it settles (default `true`). Set to `false` to
+   * jump straight to the settled layout without scheduling animation frames.
+   */
+  animate?: boolean;
+  /** Show node labels beside their dots (default `true`). */
+  showLabels?: boolean;
+  /** Show labels on edges that define one (default `true`). */
+  showEdgeLabels?: boolean;
+  /** Optional overrides for the built-in dark theme. */
+  theme?: Partial<NetworkGraphTheme>;
+  /** Style applied to the outer container, e.g. border radius or flex sizing. */
+  style?: StyleProp<ViewStyle>;
+  /** Test identifier for the container; node dots use `${testID}-node-${id}`. */
+  testID?: string;
+}
+
+interface CanvasSize {
+  width: number;
+  height: number;
+}
+
+interface GraphCanvasProps {
+  nodes: readonly GraphNode[];
+  edges: readonly GraphEdge[];
+  width: number;
+  height: number;
+  config?: Partial<ForceConfig>;
+  animate: boolean;
+  showLabels: boolean;
+  showEdgeLabels: boolean;
+  theme: Readonly<NetworkGraphTheme>;
+  testID?: string;
+}
+
+function positiveFinite(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : null;
+}
+
+function sizesEqual(a: CanvasSize | null, b: CanvasSize): boolean {
+  return (
+    a !== null &&
+    Math.abs(a.width - b.width) < SIZE_EPSILON &&
+    Math.abs(a.height - b.height) < SIZE_EPSILON
+  );
+}
+
+function NetworkGraphCanvas({
+  nodes,
+  edges,
+  width,
+  height,
+  config,
+  animate,
+  showLabels,
+  showEdgeLabels,
+  theme,
+  testID,
+}: GraphCanvasProps) {
+  const simulation = useForceSimulation({
+    nodes,
+    edges,
+    width,
+    height,
+    config,
+    animate,
+  });
+
+  return (
+    <>
+      <Svg
+        width={width}
+        height={height}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      >
+        <GraphEdges
+          edges={simulation.edges}
+          theme={theme}
+          showLabels={showEdgeLabels}
+        />
+      </Svg>
+      <GraphNodes
+        nodes={simulation.nodes}
+        theme={theme}
+        showLabels={showLabels}
+        width={width}
+        testID={testID}
+      />
+    </>
+  );
+}
+
+/**
+ * Renders a force-directed network graph with SVG edges and native node views.
+ *
+ * The layout is computed by {@link ForceSimulation} and animates automatically
+ * until it settles. Same `nodes`, `edges`, size and `config` always produce the
+ * same layout. Invalid nodes and edges are skipped automatically.
+ *
+ * ```tsx
+ * <NetworkGraph
+ *   nodes={nodes}
+ *   edges={edges}
+ *   width={350}
+ *   height={470}
+ * />
+ * ```
+ */
+export function NetworkGraph({
+  nodes,
+  edges,
+  width,
+  height,
+  config,
+  animate = true,
+  showLabels = true,
+  showEdgeLabels = true,
+  theme,
+  style,
+  testID,
+}: NetworkGraphProps) {
+  const resolvedTheme = resolveNetworkGraphTheme(theme);
+  const explicitWidth = positiveFinite(width);
+  const explicitHeight = positiveFinite(height);
+  const needsMeasurement = explicitWidth === null || explicitHeight === null;
+  const [measured, setMeasured] = useState<CanvasSize | null>(null);
+
+  const handleLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width: nextWidth, height: nextHeight } = event.nativeEvent.layout;
+    if (
+      !Number.isFinite(nextWidth) ||
+      !Number.isFinite(nextHeight) ||
+      nextWidth <= 0 ||
+      nextHeight <= 0
+    ) {
+      return;
+    }
+
+    setMeasured((previous) =>
+      sizesEqual(previous, { width: nextWidth, height: nextHeight })
+        ? previous
+        : { width: nextWidth, height: nextHeight },
+    );
+  }, []);
+
+  const viewportWidth = explicitWidth ?? measured?.width ?? null;
+  const viewportHeight = explicitHeight ?? measured?.height ?? null;
+  const ready = viewportWidth !== null && viewportHeight !== null;
+
+  return (
+    <View
+      testID={testID}
+      style={[
+        styles.container,
+        { backgroundColor: resolvedTheme.background },
+        explicitWidth !== null
+          ? { width: explicitWidth }
+          : styles.fullWidth,
+        explicitHeight !== null
+          ? { height: explicitHeight }
+          : styles.defaultHeight,
+        style,
+      ]}
+      onLayout={needsMeasurement ? handleLayout : undefined}
+    >
+      {ready ? (
+        <NetworkGraphCanvas
+          nodes={nodes}
+          edges={edges}
+          width={viewportWidth}
+          height={viewportHeight}
+          config={config}
+          animate={animate}
+          showLabels={showLabels}
+          showEdgeLabels={showEdgeLabels}
+          theme={resolvedTheme}
+          testID={testID}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  fullWidth: {
+    width: '100%',
+  },
+  defaultHeight: {
+    height: DEFAULT_VIEWPORT_HEIGHT,
+  },
+});
