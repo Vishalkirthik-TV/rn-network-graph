@@ -4,7 +4,7 @@
 
 Built for Expo and bare React Native. Native views and SVG under the hood: no WebView, no web runtime, no native modules of our own.
 
-> **Status: early development.** The foundation and graph data model are in place (Milestones 1–2) and the `example/` app runs a static preview. The component API below is the target design — nothing is published to npm yet.
+> **Status: early development.** The foundation, graph data model and force layout engine are in place (Milestones 1–3). The `example/` app runs a live force-laid-out preview and a validator lab. The `<NetworkGraph />` component API below is the target design — nothing is published to npm yet.
 
 ## The idea
 
@@ -58,9 +58,44 @@ if (!valid) {
 
 Rules: IDs must be non-empty strings; duplicate node or edge IDs keep the first valid occurrence; edges must reference two existing nodes and cannot be self-loops.
 
+### Laying out a graph
+
+`ForceSimulation` is a pure TypeScript, deterministic, force-directed layout engine. It has no React Native imports and no timers — you drive it with `tick()` and read the computed positions from its nodes:
+
+```ts
+import { ForceSimulation } from 'rn-network-graph';
+
+const simulation = new ForceSimulation({
+  nodes,
+  edges,
+  width: 350,
+  height: 470,
+});
+
+// Advance one frame at a time (for example from requestAnimationFrame),
+// or batch ticks and inspect simulation.nodes afterwards.
+while (simulation.tick()) {
+  // simulation.nodes now holds the updated x / y positions
+}
+
+for (const node of simulation.nodes) {
+  console.log(node.id, node.x, node.y);
+}
+```
+
+How it behaves:
+
+- **Deterministic** — the same data, viewport, config and `seed` always produce the same layout. Nodes without `x` / `y` start from a deterministic golden-angle spiral; explicit coordinates are used as starting positions.
+- **Caller-driven** — `tick()` advances one tick and returns `true` while the layout still has heat; `tick(n)` advances up to `n` ticks at once. It returns `false` once settled (`alpha` cooled below `alphaMin`).
+- **Full force model** — pairwise repulsion, edge springs that pull connected nodes toward `linkDistance`, gravity toward the viewport centre (scaled by node count so spacing stays similar as a graph grows), velocity integration with damping, and collision resolution using node `radius` (or `nodeRadius` when omitted).
+- **Incremental data updates** — `simulation.setGraph(nodes, edges)` keeps the positions and velocities of nodes that are still present and returns what changed. Topology changes reheat the simulation; label, colour or data updates do not disturb the layout.
+- **Adjustable while running** — pass `config` overrides such as `{ linkDistance: 120, gravity: 0.01 }`, or call `setConfig()`, `setSize()` and `reheat()` later.
+
+Default forces: `repulsion 300`, `linkDistance 100`, `linkStrength 0.08`, `gravity 0.006`, `damping 0.85`, `nodeRadius 16`, `collisionPadding 8`, `alphaDecay 0.0228`, `alphaMin 0.001`, `seed 1`. With defaults, the layout cools in 300 ticks (about 5 seconds at 60 fps).
+
 ## Try the example
 
-The `example/` folder is an Expo app. It shows the Milestone 1 static five-node preview, plus a Milestone 2 validator lab that imports the built package and runs `validateGraph()` on sample graphs you can tap through.
+The `example/` folder is an Expo app. The top canvas is laid out live by `ForceSimulation` from the built package — nodes spread out from their starting arrangement and settle as the simulation cools. **Next seed** restarts with a rotated starting pattern, **Replay** runs the same layout again. Below it, the Milestone 2 validator lab runs `validateGraph()` on sample graphs you can tap through.
 
 ```bash
 git clone https://github.com/Vishalkirthik-TV/rn-network-graph.git
@@ -99,7 +134,7 @@ Runtime dependencies: none of our own. `react`, `react-native` and `react-native
 
 - [x] **Milestone 1** — Project foundation, package exports, peer dependencies, Expo example
 - [x] **Milestone 2** — Graph data model, validation, update diffing and unit tests
-- [ ] **Milestone 3** — Force simulation
+- [x] **Milestone 3** — Force simulation (repulsion, springs, gravity, damping, cooling, collision)
 - [ ] **Milestone 4** — SVG rendering
 - [ ] **Milestone 5** — Interactions
 - [ ] **Milestone 6** — Developer experience (custom nodes, events, presets)
@@ -119,7 +154,7 @@ Project layout:
 ```
 src/
   components/   → public React component (planned)
-  engine/       → force simulation and layout (planned)
+  engine/       → force simulation and layout
   graph/        → data validation, normalisation and update diffing
   renderer/     → SVG edges and node rendering (planned)
   gestures/     → pan, zoom and drag handling (planned)

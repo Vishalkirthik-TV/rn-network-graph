@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -11,45 +11,45 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { validateGraph } from 'rn-network-graph';
+import { ForceSimulation, validateGraph } from 'rn-network-graph';
 import type { GraphEdge, GraphNode } from 'rn-network-graph';
 import Svg, { Line } from 'react-native-svg';
 
 /**
- * Milestone 1 + 2 preview.
+ * Milestone 3 preview.
  *
- * The canvas is a hand-placed graph that proves the native rendering stack.
- * The validator lab below imports the built `rn-network-graph` package and
- * calls `validateGraph()` on tap-friendly sample data.
+ * The canvas in the header is laid out live by `ForceSimulation` imported from
+ * the built `rn-network-graph` package: every animation frame advances the
+ * engine until the layout cools down.
+ *
+ * The validator lab below imports `validateGraph()` from the same package and
+ * checks sample graphs on tap.
  */
-type PreviewNode = {
-  id: string;
-  label: string;
-  /** Normalised position (0..1) inside the canvas. */
-  x: number;
-  y: number;
-  color: string;
-  size: number;
-};
 
-const PREVIEW_NODES: PreviewNode[] = [
-  { id: 'layout', label: 'Layout', x: 0.5, y: 0.13, color: '#22D3EE', size: 64 },
-  { id: 'renderer', label: 'Render', x: 0.18, y: 0.52, color: '#A78BFA', size: 64 },
-  { id: 'engine', label: 'Core', x: 0.5, y: 0.47, color: '#FBBF24', size: 78 },
-  { id: 'interaction', label: 'Input', x: 0.82, y: 0.52, color: '#FB7185', size: 64 },
-  { id: 'physics', label: 'Physics', x: 0.5, y: 0.86, color: '#34D399', size: 68 },
+const PREVIEW_NODES: GraphNode[] = [
+  { id: 'layout', label: 'Layout', radius: 32, color: '#22D3EE' },
+  { id: 'renderer', label: 'Render', radius: 32, color: '#A78BFA' },
+  { id: 'interaction', label: 'Input', radius: 32, color: '#FB7185' },
+  { id: 'engine', label: 'Core', radius: 39, color: '#FBBF24' },
+  { id: 'physics', label: 'Physics', radius: 34, color: '#34D399' },
 ];
 
-const PREVIEW_EDGES: ReadonlyArray<readonly [string, string]> = [
-  ['layout', 'renderer'],
-  ['layout', 'interaction'],
-  ['layout', 'engine'],
-  ['renderer', 'engine'],
-  ['renderer', 'physics'],
-  ['interaction', 'engine'],
-  ['interaction', 'physics'],
-  ['engine', 'physics'],
-];
+const PREVIEW_EDGES: GraphEdge[] = (
+  [
+    ['layout', 'renderer'],
+    ['layout', 'interaction'],
+    ['layout', 'engine'],
+    ['renderer', 'engine'],
+    ['renderer', 'physics'],
+    ['interaction', 'engine'],
+    ['interaction', 'physics'],
+    ['engine', 'physics'],
+  ] as const
+).map(([source, target], index) => ({
+  id: `preview-e${index}`,
+  source,
+  target,
+}));
 
 type ValidatorSample = {
   id: string;
@@ -105,23 +105,73 @@ const VALIDATOR_SAMPLES: ValidatorSample[] = [
   },
 ];
 
+const MIN_SEED = 1;
+const MAX_SEED = 9;
+
 export default function App() {
   const { width: screenWidth } = useWindowDimensions();
   const canvasWidth = Math.min(screenWidth - 40, 420);
-  const canvasHeight = Math.round(Math.min(Math.max(canvasWidth * 1.12, 390), 470));
+  const canvasHeight = Math.round(
+    Math.min(Math.max(canvasWidth * 1.12, 390), 470),
+  );
+
   const [activeSampleId, setActiveSampleId] = useState('dangling');
   const activeSample =
     VALIDATOR_SAMPLES.find((sample) => sample.id === activeSampleId) ??
     VALIDATOR_SAMPLES[0]!;
   const validation = validateGraph(activeSample.nodes, activeSample.edges);
 
-  const positionedNodes = PREVIEW_NODES.map((node) => ({
-    ...node,
-    cx: node.x * canvasWidth,
-    cy: node.y * canvasHeight,
-  }));
+  const simulationRef = useRef<ForceSimulation | null>(null);
+  const ticksRef = useRef(0);
+  const [seed, setSeed] = useState(MIN_SEED);
+  const [runId, setRunId] = useState(0);
+  const [, forceRender] = useReducer((count: number) => count + 1, 0);
 
-  const nodeById = new Map(positionedNodes.map((node) => [node.id, node]));
+  useEffect(() => {
+    const simulation = new ForceSimulation({
+      nodes: PREVIEW_NODES,
+      edges: PREVIEW_EDGES,
+      width: canvasWidth,
+      height: canvasHeight,
+      config: { seed },
+    });
+    simulationRef.current = simulation;
+    ticksRef.current = 0;
+    forceRender();
+
+    let frameId: number | null = null;
+    let cancelled = false;
+    const step = () => {
+      frameId = null;
+      if (cancelled) {
+        return;
+      }
+      ticksRef.current += 1;
+      const active = simulation.tick();
+      forceRender();
+      if (active) {
+        frameId = requestAnimationFrame(step);
+      }
+    };
+    frameId = requestAnimationFrame(step);
+
+    return () => {
+      cancelled = true;
+      if (frameId !== null) {
+        cancelAnimationFrame(frameId);
+      }
+      if (simulationRef.current === simulation) {
+        simulationRef.current = null;
+      }
+    };
+  }, [canvasWidth, canvasHeight, seed, runId]);
+
+  const simulation = simulationRef.current;
+  const running = simulation?.active ?? false;
+  const alpha = simulation?.alpha ?? 0;
+  const ticks = ticksRef.current;
+
+  const nextSeed = seed >= MAX_SEED ? MIN_SEED : seed + 1;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -134,7 +184,9 @@ export default function App() {
           <View style={styles.headerRow}>
             <View style={styles.eyebrow}>
               <View style={styles.eyebrowDot} />
-              <Text style={styles.eyebrowText}>MILESTONE 1 · STATIC PREVIEW</Text>
+              <Text style={styles.eyebrowText}>
+                MILESTONE 3 · FORCE SIMULATION
+              </Text>
             </View>
             <View style={styles.countPill}>
               <Text style={styles.countPillText}>5 nodes · 8 edges</Text>
@@ -153,76 +205,124 @@ export default function App() {
             { width: canvasWidth, height: canvasHeight },
           ]}
         >
-          <Svg
-            width={canvasWidth}
-            height={canvasHeight}
-            style={StyleSheet.absoluteFill}
-            pointerEvents="none"
-          >
-            {PREVIEW_EDGES.map(([sourceId, targetId]) => {
-              const source = nodeById.get(sourceId);
-              const target = nodeById.get(targetId);
-              if (!source || !target) {
-                return null;
-              }
+          {simulation ? (
+            <>
+              <Svg
+                width={canvasWidth}
+                height={canvasHeight}
+                style={StyleSheet.absoluteFill}
+                pointerEvents="none"
+              >
+                {simulation.edges.map(({ id, source, target, edge }) => (
+                  <Line
+                    key={id}
+                    x1={source.x}
+                    y1={source.y}
+                    x2={target.x}
+                    y2={target.y}
+                    stroke={edge.color ?? '#8FA3BF'}
+                    strokeOpacity={0.42}
+                    strokeWidth={edge.directed ? 1.8 : 1.5}
+                    strokeLinecap="round"
+                  />
+                ))}
+              </Svg>
 
-              return (
-                <Line
-                  key={`${sourceId}-${targetId}`}
-                  x1={source.cx}
-                  y1={source.cy}
-                  x2={target.cx}
-                  y2={target.cy}
-                  stroke="#8FA3BF"
-                  strokeOpacity={0.38}
-                  strokeWidth={1.5}
-                  strokeLinecap="round"
-                />
-              );
-            })}
-          </Svg>
+              {simulation.nodes.map((node) => {
+                const { label, color } = node.graphNode;
+                const size = node.radius * 2;
+                return (
+                  <View
+                    key={node.id}
+                    accessibilityRole="image"
+                    accessibilityLabel={`${label ?? node.id} node`}
+                    style={[
+                      styles.node,
+                      {
+                        left: node.x - node.radius,
+                        top: node.y - node.radius,
+                        width: size,
+                        height: size,
+                        borderRadius: node.radius,
+                        backgroundColor: color ?? '#22D3EE',
+                        shadowColor: color ?? '#22D3EE',
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.nodeLabel,
+                        size >= 72 && styles.nodeLabelLarge,
+                      ]}
+                    >
+                      {label ?? node.id}
+                    </Text>
+                  </View>
+                );
+              })}
+            </>
+          ) : null}
+        </View>
 
-          {positionedNodes.map((node) => (
-            <View
-              key={node.id}
-              accessibilityRole="image"
-              accessibilityLabel={`${node.label} node`}
-              style={[
-                styles.node,
-                {
-                  left: node.cx - node.size / 2,
-                  top: node.cy - node.size / 2,
-                  width: node.size,
-                  height: node.size,
-                  borderRadius: node.size / 2,
-                  backgroundColor: node.color,
-                  shadowColor: node.color,
-                },
+        <View style={[styles.controls, { width: canvasWidth }]}>
+          <View style={styles.statusBlock}>
+            <Text style={styles.statusEyebrow}>
+              {running ? 'SIMULATING' : 'SETTLED'} · SEED {seed}
+            </Text>
+            <Text style={styles.statusText}>
+              {running
+                ? `alpha ${alpha.toFixed(3)} · tick ${ticks}`
+                : `${ticks} ticks to cool · alpha ${alpha.toFixed(3)}`}
+            </Text>
+          </View>
+          <View style={styles.controlButtons}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Switch to seed ${nextSeed}`}
+              onPress={() => setSeed(nextSeed)}
+              style={({ pressed }) => [
+                styles.controlButton,
+                pressed && styles.controlButtonPressed,
+              ]}
+            >
+              <Text style={styles.controlButtonText}>Next seed</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Replay the layout from the start"
+              onPress={() => setRunId((value) => value + 1)}
+              style={({ pressed }) => [
+                styles.controlButton,
+                styles.controlButtonPrimary,
+                pressed && styles.controlButtonPressed,
               ]}
             >
               <Text
                 style={[
-                  styles.nodeLabel,
-                  node.size >= 72 && styles.nodeLabelLarge,
+                  styles.controlButtonText,
+                  styles.controlButtonPrimaryText,
                 ]}
               >
-                {node.label}
+                Replay
               </Text>
-            </View>
-          ))}
+            </Pressable>
+          </View>
         </View>
 
         <View style={[styles.notes, { width: canvasWidth }]}>
           <Text style={styles.notesTitle}>What you are looking at</Text>
           <Text style={styles.notesBody}>
-            A hand-placed graph rendered with native views and{' '}
-            <Text style={styles.code}>react-native-svg</Text>. No WebView, no
-            native modules of our own — it runs in Expo Go today.
+            Five nodes and eight edges laid out live by{' '}
+            <Text style={styles.code}>ForceSimulation</Text> from{' '}
+            <Text style={styles.code}>rn-network-graph</Text>. Each frame ticks
+            pairwise repulsion, edge springs, gravity, damping and collision
+            until the layout cools. Same seed, same picture.
           </Text>
           <View style={styles.chips}>
-            <Text style={styles.chip}>Expo Go ready</Text>
-            <Text style={styles.chip}>TypeScript</Text>
-            <Text style={styles.chip}>iOS + Android</Text>
+            <Text style={styles.chip}>Force-directed</Text>
+            <Text style={styles.chip}>Deterministic</Text>
+            <Text style={styles.chip}>Pure TypeScript</Text>
+            <Text style={styles.chip}>No WebView</Text>
           </View>
         </View>
 
@@ -299,7 +399,7 @@ export default function App() {
 
             {validation.valid ? (
               <Text style={styles.resultEmpty}>
-                No rejected items. This graph is ready for the layout engine.
+                No rejected items — ready for the force layout.
               </Text>
             ) : (
               validation.issues.map((issue, index) => (
@@ -417,8 +517,59 @@ const styles = StyleSheet.create({
   nodeLabelLarge: {
     fontSize: 14,
   },
+  controls: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 12,
+  },
+  statusBlock: {
+    flexShrink: 1,
+    minWidth: 130,
+  },
+  statusEyebrow: {
+    color: '#7C8DA6',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
+  statusText: {
+    color: '#CBD5E1',
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 3,
+  },
+  controlButtons: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  controlButton: {
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: '#111C31',
+    borderWidth: 1,
+    borderColor: '#223554',
+  },
+  controlButtonPressed: {
+    opacity: 0.7,
+  },
+  controlButtonPrimary: {
+    backgroundColor: '#2B235B',
+    borderColor: '#8B7CF6',
+  },
+  controlButtonText: {
+    color: '#B6C5DA',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  controlButtonPrimaryText: {
+    color: '#EDE9FE',
+  },
   notes: {
-    marginTop: 22,
+    marginTop: 16,
     padding: 18,
     borderRadius: 20,
     backgroundColor: '#0D1626',
