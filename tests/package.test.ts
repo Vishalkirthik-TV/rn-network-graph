@@ -2,8 +2,9 @@ import * as publicApi from '../src';
 import type { GraphEdge, GraphNode } from '../src';
 
 describe('package entry point', () => {
-  it('loads the public module', () => {
+  it('loads the public module and exposes validateGraph', () => {
     expect(publicApi).toBeDefined();
+    expect(typeof publicApi.validateGraph).toBe('function');
   });
 
   it('accepts the documented node and edge shapes', () => {
@@ -16,8 +17,9 @@ describe('package entry point', () => {
       { id: 'a-b', source: 'a', target: 'b', directed: true },
     ];
 
-    expect(nodes).toHaveLength(2);
+    const result = publicApi.validateGraph(nodes, edges);
+
+    expect(result.valid).toBe(true);
     expect(edges[0]?.source).toBe('a');
-    expect(edges[0]?.target).toBe('b');
   });
 });

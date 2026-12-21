@@ -4,7 +4,7 @@
 
 Built for Expo and bare React Native. Native views and SVG under the hood: no WebView, no web runtime, no native modules of our own.
 
-> **Status: early development.** The foundation (Milestone 1) is in place and the `example/` app runs a static preview. The component API below is the target design — nothing is published to npm yet.
+> **Status: early development.** The foundation and graph data model are in place (Milestones 1–2) and the `example/` app runs a static preview. The component API below is the target design — nothing is published to npm yet.
 
 ## The idea
 
@@ -40,6 +40,23 @@ Planned capabilities:
 - **Custom nodes** — render your own React Native views (images, badges, icons) inside a node.
 - **Directed and undirected edges** — SVG curves, arrowheads and labels.
 - **Styling and presets** — sensible defaults, configurable forces, colours and dimensions.
+
+### Validating your data
+
+Invalid nodes and edges are skipped automatically, but you can check data up front without throwing:
+
+```ts
+import { validateGraph } from 'rn-network-graph';
+
+const { valid, issues } = validateGraph(nodes, edges);
+
+if (!valid) {
+  // e.g. { code: 'unknown-edge-endpoint', id: 'e3', endpoint: 'target', ... }
+  console.warn(issues.map((issue) => issue.message));
+}
+```
+
+Rules: IDs must be non-empty strings; duplicate node or edge IDs keep the first valid occurrence; edges must reference two existing nodes and cannot be self-loops.
 
 ## Try the example
 
@@ -81,7 +98,7 @@ Runtime dependencies: none of our own. `react`, `react-native` and `react-native
 ## Roadmap
 
 - [x] **Milestone 1** — Project foundation, package exports, peer dependencies, Expo example
-- [ ] **Milestone 2** — Graph data model and validation
+- [x] **Milestone 2** — Graph data model, validation, update diffing and unit tests
 - [ ] **Milestone 3** — Force simulation
 - [ ] **Milestone 4** — SVG rendering
 - [ ] **Milestone 5** — Interactions
@@ -103,6 +120,7 @@ Project layout:
 src/
   components/   → public React component (planned)
   engine/       → force simulation and layout (planned)
+  graph/        → data validation, normalisation and update diffing
   renderer/     → SVG edges and node rendering (planned)
   gestures/     → pan, zoom and drag handling (planned)
   hooks/        → React bindings (planned)
