@@ -26,24 +26,33 @@ import Svg, { Line } from 'react-native-svg';
  * checks sample graphs on tap.
  */
 
+// An intentionally irregular 8-node network: Core links to four nodes, the
+// validator is a leaf off Layout, and Render/Physics both link to Theme.
+// Uneven degrees keep the force layout organic instead of geometric.
 const PREVIEW_NODES: GraphNode[] = [
-  { id: 'layout', label: 'Layout', radius: 32, color: '#22D3EE' },
-  { id: 'renderer', label: 'Render', radius: 32, color: '#A78BFA' },
-  { id: 'interaction', label: 'Input', radius: 32, color: '#FB7185' },
-  { id: 'engine', label: 'Core', radius: 39, color: '#FBBF24' },
-  { id: 'physics', label: 'Physics', radius: 34, color: '#34D399' },
+  { id: 'layout', label: 'Layout', radius: 30, color: '#22D3EE' },
+  { id: 'renderer', label: 'Render', radius: 30, color: '#A78BFA' },
+  { id: 'interaction', label: 'Input', radius: 28, color: '#FB7185' },
+  { id: 'engine', label: 'Core', radius: 38, color: '#FBBF24' },
+  { id: 'physics', label: 'Physics', radius: 29, color: '#34D399' },
+  { id: 'gestures', label: 'Touch', radius: 26, color: '#60A5FA' },
+  { id: 'validator', label: 'Check', radius: 24, color: '#F97316' },
+  { id: 'theme', label: 'Theme', radius: 26, color: '#E879F9' },
 ];
 
 const PREVIEW_EDGES: GraphEdge[] = (
   [
-    ['layout', 'renderer'],
-    ['layout', 'interaction'],
-    ['layout', 'engine'],
-    ['renderer', 'engine'],
-    ['renderer', 'physics'],
-    ['interaction', 'engine'],
-    ['interaction', 'physics'],
+    ['engine', 'layout'],
+    ['engine', 'renderer'],
     ['engine', 'physics'],
+    ['engine', 'gestures'],
+    ['layout', 'renderer'],
+    ['layout', 'validator'],
+    ['renderer', 'interaction'],
+    ['renderer', 'theme'],
+    ['interaction', 'physics'],
+    ['interaction', 'gestures'],
+    ['physics', 'theme'],
   ] as const
 ).map(([source, target], index) => ({
   id: `preview-e${index}`,
@@ -133,7 +142,9 @@ export default function App() {
       edges: PREVIEW_EDGES,
       width: canvasWidth,
       height: canvasHeight,
-      config: { seed },
+      // A little more gravity than the default keeps eight large nodes
+      // comfortably inside phone-width canvases.
+      config: { seed, gravity: 0.011 },
     });
     simulationRef.current = simulation;
     ticksRef.current = 0;
@@ -189,7 +200,7 @@ export default function App() {
               </Text>
             </View>
             <View style={styles.countPill}>
-              <Text style={styles.countPillText}>5 nodes · 8 edges</Text>
+              <Text style={styles.countPillText}>8 nodes · 11 edges</Text>
             </View>
           </View>
           <Text style={styles.title}>rn-network-graph</Text>
@@ -312,8 +323,8 @@ export default function App() {
         <View style={[styles.notes, { width: canvasWidth }]}>
           <Text style={styles.notesTitle}>What you are looking at</Text>
           <Text style={styles.notesBody}>
-            Five nodes and eight edges laid out live by{' '}
-            <Text style={styles.code}>ForceSimulation</Text> from{' '}
+            Eight nodes and eleven edges with uneven connections laid out live
+            by <Text style={styles.code}>ForceSimulation</Text> from{' '}
             <Text style={styles.code}>rn-network-graph</Text>. Each frame ticks
             pairwise repulsion, edge springs, gravity, damping and collision
             until the layout cools. Same seed, same picture.
