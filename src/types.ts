@@ -1,3 +1,9 @@
+/** A position in graph coordinates, before the viewport pan/zoom transform. */
+export interface GraphPoint {
+  x: number;
+  y: number;
+}
+
 /**
  * A single vertex in the graph.
  *

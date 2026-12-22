@@ -1,11 +1,13 @@
 import { act } from 'react';
 import TestRenderer from 'react-test-renderer';
+import { View } from 'react-native';
 import { ForceSimulation, NetworkGraph } from '../src';
 import type {
   ForceConfig,
   GraphEdge,
   GraphNode,
   NetworkGraphProps,
+  NodeRenderInfo,
 } from '../src';
 
 type MockRaf = (callback: (time: number) => void) => number;
@@ -462,6 +464,74 @@ describe('NetworkGraph rendering', () => {
         fontSize: 13,
       });
     }
+  });
+
+  it('renders a named theme preset', () => {
+    const renderer = renderGraph({
+      nodes: basicNodes,
+      edges: basicEdges,
+      width: 300,
+      height: 400,
+      animate: false,
+      theme: 'light',
+      testID: 'light',
+    });
+    const root = asJson(renderer);
+
+    expect(flattenStyle(root.props.style)).toMatchObject({
+      backgroundColor: '#F8FAFC',
+    });
+    expect(dotStyle(renderer, 'light', 'b')).toMatchObject({
+      backgroundColor: '#2563EB',
+    });
+    expect(linePaths(root)[0]!.props.stroke).toBe('#64748B');
+    for (const label of byType(root, 'Text')) {
+      expect(flattenStyle(label.props.style).color).toBe('#1E293B');
+    }
+  });
+
+  it('replaces node bodies with renderNode and passes screen-space info', () => {
+    const infos = new Map<string, NodeRenderInfo>();
+    const renderer = renderGraph({
+      nodes: basicNodes,
+      edges: basicEdges,
+      width: 360,
+      height: 480,
+      animate: false,
+      testID: 'custom',
+      renderNode: (node, info) => {
+        infos.set(node.id, info);
+        return <View testID={`badge-${node.id}`} />;
+      },
+    });
+    const root = asJson(renderer);
+
+    expect([...infos.keys()].sort()).toEqual(['a', 'b', 'c']);
+    const style = dotStyle(renderer, 'custom', 'a')!;
+    const position = positionOf(style);
+    const info = infos.get('a')!;
+    expect(info.radius).toBe(8);
+    expect(info.scale).toBe(1);
+    expect(info.pinned).toBe(false);
+    expect(info.x).toBeCloseTo(position.x + 8, 9);
+    expect(info.y).toBeCloseTo(position.y + 8, 9);
+
+    // The custom body replaces the default fill but keeps the hit box.
+    expect(style.backgroundColor).toBeUndefined();
+    expect(style).toMatchObject({
+      width: 16,
+      height: 16,
+      alignItems: 'center',
+      justifyContent: 'center',
+    });
+
+    const badges = byType(root, 'View')
+      .map((node) => node.props.testID)
+      .filter((id): id is string => String(id ?? '').startsWith('badge-'));
+    expect(badges.sort()).toEqual(['badge-a', 'badge-b', 'badge-c']);
+
+    // Labels are still drawn beside custom nodes.
+    expect(byType(root, 'Text').map(textOf)).toEqual(['Alpha', 'Beta', 'c']);
   });
 
   it('skips invalid nodes and edges and falls back to node ids as labels', () => {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { GestureResponderEvent } from 'react-native';
 import type { ForceSimulation } from '../engine/simulation';
 import type { NetworkGraphTheme } from '../renderer/theme';
-import type { GraphEdge, GraphNode } from '../types';
+import type { GraphEdge, GraphNode, GraphPoint } from '../types';
 import { hitTestEdge, hitTestNode } from './hitTest';
 import {
   clampZoom,
@@ -22,6 +22,9 @@ export const DRAG_HEAT = 0.3;
 /** Heat used to settle neighbours around a dropped node when `animate` is off. */
 export const STATIC_DRAG_SETTLE_HEAT = 0.5;
 
+/** Milliseconds a node must be held still for a long press to fire. */
+export const LONG_PRESS_MS = 500;
+
 export interface UseGraphGesturesOptions {
   /** Live simulation whose nodes are hit-tested and dragged. */
   simulation: ForceSimulation;
@@ -39,6 +42,14 @@ export interface UseGraphGesturesOptions {
   onNodePress?: (node: GraphNode) => void;
   onEdgePress?: (edge: GraphEdge) => void;
   onBackgroundPress?: () => void;
+  /** Called when a node is held still for {@link LONG_PRESS_MS} ms. */
+  onNodeLongPress?: (node: GraphNode) => void;
+  /** Called once a node drag starts, with the node's graph position. */
+  onNodeDragStart?: (node: GraphNode, position: GraphPoint) => void;
+  /** Called as a dragged node moves, with its position in graph coordinates. */
+  onNodeDrag?: (node: GraphNode, position: GraphPoint) => void;
+  /** Called when a node drag ends, with its final position in graph coordinates. */
+  onNodeDragEnd?: (node: GraphNode, position: GraphPoint) => void;
   onViewportChange?: (viewport: GraphViewport) => void;
   /**
    * Render current positions now, optionally raising the simulation heat
@@ -99,6 +110,8 @@ interface GestureSession {
   multiTouch: boolean;
   /** True while a node is being dragged. */
   dragging: boolean;
+  /** True once a long press fired during this gesture. */
+  longPressed: boolean;
   /** Node under the initial touch, if any. */
   nodeId: string | null;
   /** Edge under the initial touch when no node was there. */
@@ -119,6 +132,7 @@ function createSession(): GestureSession {
     moved: false,
     multiTouch: false,
     dragging: false,
+    longPressed: false,
     nodeId: null,
     edgeId: null,
     grabOffsetX: 0,
@@ -136,6 +150,7 @@ function resetSession(session: GestureSession): void {
   session.moved = false;
   session.multiTouch = false;
   session.dragging = false;
+  session.longPressed = false;
   session.nodeId = null;
   session.edgeId = null;
   session.grabOffsetX = 0;
@@ -212,6 +227,10 @@ export function useGraphGestures(
     onNodePress,
     onEdgePress,
     onBackgroundPress,
+    onNodeLongPress,
+    onNodeDragStart,
+    onNodeDrag,
+    onNodeDragEnd,
     onViewportChange,
     advance,
   } = options;
@@ -223,6 +242,15 @@ export function useGraphGestures(
   const viewportFrameRef = useRef<number | null>(null);
   const onViewportChangeRef = useRef(onViewportChange);
   onViewportChangeRef.current = onViewportChange;
+  const onNodeLongPressRef = useRef(onNodeLongPress);
+  onNodeLongPressRef.current = onNodeLongPress;
+  const onNodeDragStartRef = useRef(onNodeDragStart);
+  onNodeDragStartRef.current = onNodeDragStart;
+  const onNodeDragRef = useRef(onNodeDrag);
+  onNodeDragRef.current = onNodeDrag;
+  const onNodeDragEndRef = useRef(onNodeDragEnd);
+  onNodeDragEndRef.current = onNodeDragEnd;
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sessionRef = useRef<GestureSession | null>(null);
   if (sessionRef.current === null) {
     sessionRef.current = createSession();
@@ -234,6 +262,56 @@ export function useGraphGestures(
       cancelAnimationFrame(viewportFrameRef.current);
       viewportFrameRef.current = null;
     }
+  };
+
+  const cancelLongPress = (): void => {
+    if (longPressTimerRef.current !== null) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  /** Starts the long-press timer for a touched node, if it has a listener. */
+  const scheduleLongPress = (nodeId: string): void => {
+    cancelLongPress();
+    if (onNodeLongPressRef.current === undefined) {
+      return;
+    }
+    longPressTimerRef.current = setTimeout(() => {
+      longPressTimerRef.current = null;
+      if (
+        !session.active ||
+        session.nodeId !== nodeId ||
+        session.moved ||
+        session.multiTouch ||
+        session.dragging
+      ) {
+        return;
+      }
+      const runtime = simulation.getNode(nodeId);
+      if (runtime === undefined) {
+        return;
+      }
+      session.longPressed = true;
+      onNodeLongPressRef.current?.(runtime.graphNode);
+    }, LONG_PRESS_MS);
+  };
+
+  /** Calls a drag listener with the node and its current graph position. */
+  const notifyDrag = (
+    nodeId: string | null,
+    callback:
+      | ((node: GraphNode, position: GraphPoint) => void)
+      | undefined,
+  ): void => {
+    if (nodeId === null || callback === undefined) {
+      return;
+    }
+    const runtime = simulation.getNode(nodeId);
+    if (runtime === undefined) {
+      return;
+    }
+    callback(runtime.graphNode, { x: runtime.x, y: runtime.y });
   };
 
   /**
@@ -256,7 +334,12 @@ export function useGraphGestures(
     commitPendingViewport();
   };
 
-  useEffect(() => cancelViewportFrame, []);
+  useEffect(() => {
+    return () => {
+      cancelViewportFrame();
+      cancelLongPress();
+    };
+  }, []);
 
   const applyViewport = (next: GraphViewport): void => {
     if (viewportsEqual(viewportRef.current, next)) {
@@ -330,6 +413,12 @@ export function useGraphGestures(
     currentSession: GestureSession,
     touches: readonly TouchPoint[],
   ): void => {
+    cancelLongPress();
+    if (currentSession.dragging) {
+      // A second finger interrupts the drag: the node stays pinned where it
+      // was dropped and the drag lifecycle still reports its end.
+      finishDrag(currentSession);
+    }
     currentSession.multiTouch = true;
     currentSession.dragging = false;
     currentSession.nodeId = null;
@@ -344,6 +433,7 @@ export function useGraphGestures(
   ): void => {
     // Lifting one finger of a pinch continues as a pan with the remaining
     // finger. The gesture already counts as multi-touch, so it cannot tap.
+    cancelLongPress();
     currentSession.mode = 'single';
     currentSession.pinch = null;
     currentSession.moved = true;
@@ -363,14 +453,17 @@ export function useGraphGestures(
     if (currentSession.nodeId === null) {
       return false;
     }
+    cancelLongPress();
+    const nodeId = currentSession.nodeId;
     const graphPoint = screenToGraph(viewportRef.current, touch.x, touch.y);
     const x = graphPoint.x - currentSession.grabOffsetX;
     const y = graphPoint.y - currentSession.grabOffsetY;
-    if (!simulation.pinNode(currentSession.nodeId, x, y)) {
+    if (!simulation.pinNode(nodeId, x, y)) {
       currentSession.nodeId = null;
       return false;
     }
     currentSession.dragging = true;
+    notifyDrag(nodeId, onNodeDragStartRef.current);
     if (animate) {
       advance(DRAG_HEAT);
     } else {
@@ -387,15 +480,17 @@ export function useGraphGestures(
       currentSession.dragging = false;
       return;
     }
+    const nodeId = currentSession.nodeId;
     const graphPoint = screenToGraph(viewportRef.current, touch.x, touch.y);
     const x = graphPoint.x - currentSession.grabOffsetX;
     const y = graphPoint.y - currentSession.grabOffsetY;
-    if (!simulation.pinNode(currentSession.nodeId, x, y)) {
+    if (!simulation.pinNode(nodeId, x, y)) {
       currentSession.dragging = false;
       currentSession.nodeId = null;
       advance();
       return;
     }
+    notifyDrag(nodeId, onNodeDragRef.current);
     if (animate) {
       advance(DRAG_HEAT);
     } else {
@@ -413,6 +508,7 @@ export function useGraphGestures(
       if (Math.hypot(moveX, moveY) < TAP_SLOP) {
         return;
       }
+      cancelLongPress();
       currentSession.moved = true;
 
       if (currentSession.nodeId !== null && dragEnabled) {
@@ -447,12 +543,16 @@ export function useGraphGestures(
     if (!currentSession.dragging) {
       return;
     }
+    const nodeId = currentSession.nodeId;
+    currentSession.dragging = false;
+    notifyDrag(nodeId, onNodeDragEndRef.current);
     // The node stays pinned where it was dropped. Without animation,
     // neighbours settle around it straight away instead of jumping later.
     advance(animate ? undefined : STATIC_DRAG_SETTLE_HEAT);
   };
 
   const handleGrant = (event: GestureResponderEvent): boolean => {
+    cancelLongPress();
     resetSession(session);
     const point = pointFromTouch(
       event.nativeEvent as unknown as {
@@ -477,6 +577,7 @@ export function useGraphGestures(
       const graphPoint = screenToGraph(currentViewport, point.x, point.y);
       session.grabOffsetX = graphPoint.x - node.x;
       session.grabOffsetY = graphPoint.y - node.y;
+      scheduleLongPress(node.id);
     } else {
       const edge = hitTestEdge(simulation.edges, point, currentViewport, {
         labelFontSize: theme.edgeLabelFontSize * currentViewport.scale,
@@ -546,12 +647,14 @@ export function useGraphGestures(
     if (!session.active) {
       return;
     }
+    cancelLongPress();
     flushViewport();
     const wasTap =
       session.mode === 'single' &&
       !session.moved &&
       !session.multiTouch &&
-      !session.dragging;
+      !session.dragging &&
+      !session.longPressed;
 
     if (session.dragging) {
       finishDrag(session);
@@ -579,6 +682,7 @@ export function useGraphGestures(
     if (!session.active) {
       return;
     }
+    cancelLongPress();
     flushViewport();
     if (session.dragging) {
       finishDrag(session);

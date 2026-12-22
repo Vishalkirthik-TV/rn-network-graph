@@ -1,5 +1,6 @@
 import {
   DEFAULT_FORCE_CONFIG,
+  FORCE_PRESETS,
   ForceSimulation,
   validateGraph,
 } from '../src';
@@ -1152,6 +1153,32 @@ describe('viewport and config updates', () => {
     expect(simulation.config.repulsion).toBe(1000);
     expect(simulation.alpha).toBe(0);
     expect(simulation.active).toBe(false);
+  });
+
+  it('applies a force preset from the constructor and setConfig', () => {
+    const simulation = new ForceSimulation({
+      nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+      edges: [{ id: 'e1', source: 'a', target: 'b' }],
+      width: 350,
+      height: 470,
+      preset: 'spread',
+    });
+    expect(simulation.config).toEqual(FORCE_PRESETS.spread);
+
+    // Overrides win over the preset.
+    simulation.setConfig({ seed: 3 }, 'compact');
+    expect(simulation.config).toEqual({ ...FORCE_PRESETS.compact, seed: 3 });
+    expect(simulation.alpha).toBe(1);
+
+    // Unknown preset names fall back to the default preset.
+    simulation.setConfig(
+      { linkDistance: 120 },
+      'nope' as unknown as 'compact',
+    );
+    expect(simulation.config).toEqual({
+      ...DEFAULT_FORCE_CONFIG,
+      linkDistance: 120,
+    });
   });
 });
 

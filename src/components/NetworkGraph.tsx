@@ -2,15 +2,16 @@ import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
 import Svg from 'react-native-svg';
-import type { ForceConfig } from '../engine/types';
+import type { ForceConfig, ForcePresetName } from '../engine/types';
 import { useGraphGestures } from '../gestures/useGraphGestures';
 import type { GraphViewport } from '../gestures/viewport';
 import { useForceSimulation } from '../hooks/useForceSimulation';
 import { GraphEdges } from '../renderer/GraphEdges';
 import { GraphNodes } from '../renderer/GraphNodes';
+import type { RenderNode } from '../renderer/GraphNodes';
 import { resolveNetworkGraphTheme } from '../renderer/theme';
-import type { NetworkGraphTheme } from '../renderer/theme';
-import type { GraphEdge, GraphNode } from '../types';
+import type { NetworkGraphTheme, NetworkGraphThemeInput } from '../renderer/theme';
+import type { GraphEdge, GraphNode, GraphPoint } from '../types';
 
 const DEFAULT_VIEWPORT_HEIGHT = 320;
 const SIZE_EPSILON = 0.5;
@@ -31,7 +32,12 @@ export interface NetworkGraphProps {
    * container height (320 by default if no style gives it one).
    */
   height?: number;
-  /** Optional overrides for the default force configuration. */
+  /**
+   * Optional name of a built-in layout preset: `'balanced'`, `'compact'`,
+   * `'clustered'` or `'spread'`. Fields set in `config` override the preset.
+   */
+  preset?: ForcePresetName;
+  /** Optional overrides for the default force configuration or chosen preset. */
   config?: Partial<ForceConfig>;
   /**
    * Animate the layout until it settles (default `true`). Set to `false` to
@@ -43,6 +49,13 @@ export interface NetworkGraphProps {
   /** Show labels on edges that define one (default `true`). */
   showEdgeLabels?: boolean;
   /**
+   * Optional custom renderer that replaces the default node dot. It receives
+   * the node and its screen-space centre, radius, zoom scale and pinned state;
+   * its return value is placed in a square of side `2 * radius` centred on the
+   * node. The default label is still drawn unless `showLabels` is `false`.
+   */
+  renderNode?: RenderNode;
+  /**
    * Called when a node is tapped without dragging. Receives the validated
    * node, including its `data`.
    */
@@ -51,6 +64,14 @@ export interface NetworkGraphProps {
   onEdgePress?: (edge: GraphEdge) => void;
   /** Called when the canvas background is tapped. */
   onBackgroundPress?: () => void;
+  /** Called when a node is held still for about half a second. */
+  onNodeLongPress?: (node: GraphNode) => void;
+  /** Called when a node drag begins, with the node's graph coordinates. */
+  onNodeDragStart?: (node: GraphNode, position: GraphPoint) => void;
+  /** Called as a dragged node moves, with its position in graph coordinates. */
+  onNodeDrag?: (node: GraphNode, position: GraphPoint) => void;
+  /** Called when a node drag ends, with its final position in graph coordinates. */
+  onNodeDragEnd?: (node: GraphNode, position: GraphPoint) => void;
   /** Called whenever panning or pinching changes the viewport. */
   onViewportChange?: (viewport: GraphViewport) => void;
   /**
@@ -66,8 +87,11 @@ export interface NetworkGraphProps {
   zoomEnabled?: boolean;
   /** Allow dragging nodes to move and pin them (default `true`). */
   dragEnabled?: boolean;
-  /** Optional overrides for the built-in dark theme. */
-  theme?: Partial<NetworkGraphTheme>;
+  /**
+   * Theme preset name (`'dark'`, `'light'`, `'midnight'`) or partial overrides
+   * for the built-in dark theme.
+   */
+  theme?: NetworkGraphThemeInput;
   /** Style applied to the outer container, e.g. border radius or flex sizing. */
   style?: StyleProp<ViewStyle>;
   /**
@@ -87,13 +111,19 @@ interface GraphCanvasProps {
   edges: readonly GraphEdge[];
   width: number;
   height: number;
+  preset?: ForcePresetName;
   config?: Partial<ForceConfig>;
   animate: boolean;
   showLabels: boolean;
   showEdgeLabels: boolean;
+  renderNode?: RenderNode;
   onNodePress?: (node: GraphNode) => void;
   onEdgePress?: (edge: GraphEdge) => void;
   onBackgroundPress?: () => void;
+  onNodeLongPress?: (node: GraphNode) => void;
+  onNodeDragStart?: (node: GraphNode, position: GraphPoint) => void;
+  onNodeDrag?: (node: GraphNode, position: GraphPoint) => void;
+  onNodeDragEnd?: (node: GraphNode, position: GraphPoint) => void;
   onViewportChange?: (viewport: GraphViewport) => void;
   minZoom?: number;
   maxZoom?: number;
@@ -123,13 +153,19 @@ function NetworkGraphCanvas({
   edges,
   width,
   height,
+  preset,
   config,
   animate,
   showLabels,
   showEdgeLabels,
+  renderNode,
   onNodePress,
   onEdgePress,
   onBackgroundPress,
+  onNodeLongPress,
+  onNodeDragStart,
+  onNodeDrag,
+  onNodeDragEnd,
   onViewportChange,
   minZoom,
   maxZoom,
@@ -144,6 +180,7 @@ function NetworkGraphCanvas({
     edges,
     width,
     height,
+    preset,
     config,
     animate,
   });
@@ -161,6 +198,10 @@ function NetworkGraphCanvas({
     onNodePress,
     onEdgePress,
     onBackgroundPress,
+    onNodeLongPress,
+    onNodeDragStart,
+    onNodeDrag,
+    onNodeDragEnd,
     onViewportChange,
     advance,
   });
@@ -171,7 +212,8 @@ function NetworkGraphCanvas({
     dragEnabled ||
     onNodePress !== undefined ||
     onEdgePress !== undefined ||
-    onBackgroundPress !== undefined;
+    onBackgroundPress !== undefined ||
+    onNodeLongPress !== undefined;
 
   return (
     <>
@@ -194,6 +236,7 @@ function NetworkGraphCanvas({
         showLabels={showLabels}
         width={width}
         viewport={viewport}
+        renderNode={renderNode}
         onNodePress={onNodePress}
         testID={testID}
       />
@@ -236,13 +279,19 @@ export function NetworkGraph({
   edges,
   width,
   height,
+  preset,
   config,
   animate = true,
   showLabels = true,
   showEdgeLabels = true,
+  renderNode,
   onNodePress,
   onEdgePress,
   onBackgroundPress,
+  onNodeLongPress,
+  onNodeDragStart,
+  onNodeDrag,
+  onNodeDragEnd,
   onViewportChange,
   minZoom,
   maxZoom,
@@ -303,13 +352,19 @@ export function NetworkGraph({
           edges={edges}
           width={viewportWidth}
           height={viewportHeight}
+          preset={preset}
           config={config}
           animate={animate}
           showLabels={showLabels}
           showEdgeLabels={showEdgeLabels}
+          renderNode={renderNode}
           onNodePress={onNodePress}
           onEdgePress={onEdgePress}
           onBackgroundPress={onBackgroundPress}
+          onNodeLongPress={onNodeLongPress}
+          onNodeDragStart={onNodeDragStart}
+          onNodeDrag={onNodeDrag}
+          onNodeDragEnd={onNodeDragEnd}
           onViewportChange={onViewportChange}
           minZoom={minZoom}
           maxZoom={maxZoom}

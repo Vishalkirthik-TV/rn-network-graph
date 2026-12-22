@@ -3,12 +3,15 @@ import {
   applyLinkForces,
   applyRepulsion,
   DEFAULT_FORCE_CONFIG,
+  FORCE_PRESETS,
   resetForces,
   resolveCollisions,
   resolveForceConfig,
+  resolvePresetForceConfig,
 } from '../src/engine';
 import type {
   ForceConfig,
+  ForcePresetName,
   SimulationEdge,
   SimulationNode,
 } from '../src/engine';
@@ -138,6 +141,58 @@ describe('force configuration', () => {
     expect(low.damping).toBe(0);
     expect(low.alphaDecay).toBe(0.999999);
     expect(low.alphaMin).toBe(0.5);
+  });
+});
+
+describe('force presets', () => {
+  it('exposes frozen presets with balanced as the default', () => {
+    const names: ForcePresetName[] = [
+      'balanced',
+      'compact',
+      'clustered',
+      'spread',
+    ];
+    expect(Object.keys(FORCE_PRESETS).sort()).toEqual([...names].sort());
+    expect(Object.isFrozen(FORCE_PRESETS)).toBe(true);
+    expect(FORCE_PRESETS.balanced).toBe(DEFAULT_FORCE_CONFIG);
+    for (const name of names) {
+      const preset = FORCE_PRESETS[name];
+      expect(Object.isFrozen(preset)).toBe(true);
+      expect(resolveForceConfig(preset)).toEqual(preset);
+    }
+    expect(FORCE_PRESETS.compact.linkDistance).toBeLessThan(
+      DEFAULT_FORCE_CONFIG.linkDistance,
+    );
+    expect(FORCE_PRESETS.spread.linkDistance).toBeGreaterThan(
+      DEFAULT_FORCE_CONFIG.linkDistance,
+    );
+    expect(FORCE_PRESETS.clustered.linkStrength).toBeGreaterThan(
+      DEFAULT_FORCE_CONFIG.linkStrength,
+    );
+  });
+
+  it('merges overrides over a preset and falls back to the preset for invalid values', () => {
+    const compact = FORCE_PRESETS.compact;
+    const resolved = resolvePresetForceConfig('compact', {
+      seed: 4,
+      gravity: Number.NaN,
+      repulsion: -5,
+    });
+    expect(resolved.seed).toBe(4);
+    expect(resolved.gravity).toBe(compact.gravity);
+    expect(resolved.repulsion).toBe(0);
+    expect(resolved.linkDistance).toBe(compact.linkDistance);
+    expect(resolved).not.toBe(compact);
+  });
+
+  it('falls back to the default preset for unknown names', () => {
+    const unknown = 'no-such-preset' as unknown as ForcePresetName;
+    expect(resolvePresetForceConfig(undefined)).toEqual(DEFAULT_FORCE_CONFIG);
+    expect(resolvePresetForceConfig(unknown)).toEqual(DEFAULT_FORCE_CONFIG);
+    expect(resolvePresetForceConfig('toString')).toEqual(DEFAULT_FORCE_CONFIG);
+    expect(
+      resolvePresetForceConfig(unknown, { seed: 9 }).seed,
+    ).toBe(9);
   });
 });
 

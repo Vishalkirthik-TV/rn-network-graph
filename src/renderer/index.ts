@@ -1,7 +1,11 @@
 export { GraphEdges } from './GraphEdges';
 export type { GraphEdgesProps } from './GraphEdges';
 export { GraphNodes } from './GraphNodes';
-export type { GraphNodesProps } from './GraphNodes';
+export type {
+  GraphNodesProps,
+  NodeRenderInfo,
+  RenderNode,
+} from './GraphNodes';
 export {
   computeEdgeGeometry,
   computeEdgeLabelLayout,
@@ -25,5 +29,10 @@ export type {
 export {
   DEFAULT_NETWORK_GRAPH_THEME,
   resolveNetworkGraphTheme,
+  THEME_PRESETS,
 } from './theme';
-export type { NetworkGraphTheme } from './theme';
+export type {
+  NetworkGraphTheme,
+  NetworkGraphThemeInput,
+  ThemePresetName,
+} from './theme';

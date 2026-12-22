@@ -6,7 +6,7 @@ import {
   useRef,
 } from 'react';
 import { ForceSimulation } from '../engine/simulation';
-import type { ForceConfig } from '../engine/types';
+import type { ForceConfig, ForcePresetName } from '../engine/types';
 import type { GraphEdge, GraphNode } from '../types';
 
 export interface UseForceSimulationOptions {
@@ -18,7 +18,9 @@ export interface UseForceSimulationOptions {
   width: number;
   /** Viewport height in pixels. Must be positive and finite. */
   height: number;
-  /** Optional force overrides. */
+  /** Optional force preset name. `config` fields override the preset. */
+  preset?: ForcePresetName;
+  /** Optional force overrides, applied over the preset or defaults. */
   config?: Partial<ForceConfig>;
   /**
    * When true (default), the layout animates frame by frame with
@@ -57,6 +59,7 @@ export function useForceSimulation({
   edges,
   width,
   height,
+  preset,
   config,
   animate = true,
 }: UseForceSimulationOptions): ForceSimulationController {
@@ -69,6 +72,7 @@ export function useForceSimulation({
       edges,
       width,
       height,
+      preset,
       config,
     });
   }
@@ -134,7 +138,7 @@ export function useForceSimulation({
   useLayoutEffect(() => {
     animateRef.current = animate;
     simulation.setGraph(nodes, edges);
-    simulation.setConfig(config);
+    simulation.setConfig(config, preset);
     simulation.setSize(width, height);
 
     if (animate) {
@@ -156,6 +160,7 @@ export function useForceSimulation({
     simulation,
     nodes,
     edges,
+    preset,
     config,
     width,
     height,

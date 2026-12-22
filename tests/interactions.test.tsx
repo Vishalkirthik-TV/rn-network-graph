@@ -1046,6 +1046,121 @@ describe('NetworkGraph node dragging', () => {
     expect(settledA.y).toBeCloseTo(a0.y + 30, 6);
   });
 
+  it('fires onNodeLongPress for a held node and suppresses the later tap', () => {
+    jest.useFakeTimers();
+    try {
+      const onNodePress = jest.fn();
+      const onNodeLongPress = jest.fn();
+      const renderer = renderGraph({
+        nodes: graphNodes,
+        edges: graphEdges,
+        width: 300,
+        height: 400,
+        animate: false,
+        onNodePress,
+        onNodeLongPress,
+        testID: 'hold',
+      });
+      const a = dotInfo(renderer, 'hold', 'a');
+      const point: TouchPoint = { id: 1, x: a.x, y: a.y };
+      grantTouch(renderer, 'hold', point);
+
+      act(() => {
+        jest.advanceTimersByTime(498);
+      });
+      expect(onNodeLongPress).not.toHaveBeenCalled();
+      act(() => {
+        jest.advanceTimersByTime(2);
+      });
+      expect(onNodeLongPress).toHaveBeenCalledTimes(1);
+      expect(onNodeLongPress.mock.calls[0]![0]).toBe(graphNodes[0]);
+
+      releaseTouch(renderer, 'hold', point);
+      expect(onNodePress).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('cancels a pending long press once the finger moves', () => {
+    jest.useFakeTimers();
+    try {
+      const onNodeLongPress = jest.fn();
+      const renderer = renderGraph({
+        nodes: graphNodes,
+        edges: graphEdges,
+        width: 300,
+        height: 400,
+        animate: false,
+        onNodeLongPress,
+        testID: 'hold-move',
+      });
+      const a = dotInfo(renderer, 'hold-move', 'a');
+      grantTouch(renderer, 'hold-move', { id: 1, x: a.x, y: a.y });
+      const moved: TouchPoint = { id: 1, x: a.x + 30, y: a.y };
+      moveTouches(renderer, 'hold-move', [moved], moved);
+
+      act(() => {
+        jest.advanceTimersByTime(600);
+      });
+      expect(onNodeLongPress).not.toHaveBeenCalled();
+      releaseTouch(renderer, 'hold-move', moved);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reports node drag start, moves and end with graph coordinates', () => {
+    const onNodeDragStart = jest.fn();
+    const onNodeDrag = jest.fn();
+    const onNodeDragEnd = jest.fn();
+    const renderer = renderGraph({
+      nodes: graphNodes,
+      edges: graphEdges,
+      width: 300,
+      height: 400,
+      animate: false,
+      onNodeDragStart,
+      onNodeDrag,
+      onNodeDragEnd,
+      testID: 'events',
+    });
+    const a0 = dotInfo(renderer, 'events', 'a');
+    grantTouch(renderer, 'events', { id: 1, x: a0.x, y: a0.y });
+    expect(onNodeDragStart).not.toHaveBeenCalled();
+
+    const first: TouchPoint = { id: 1, x: a0.x + 40, y: a0.y + 24 };
+    moveTouches(renderer, 'events', [first], first);
+    expect(onNodeDragStart).toHaveBeenCalledTimes(1);
+    expect(onNodeDragStart.mock.calls[0]![0]).toBe(graphNodes[0]);
+    expect(onNodeDragStart.mock.calls[0]![1].x).toBeCloseTo(a0.x + 40, 6);
+    expect(onNodeDragStart.mock.calls[0]![1].y).toBeCloseTo(a0.y + 24, 6);
+    expect(onNodeDrag).not.toHaveBeenCalled();
+
+    const second: TouchPoint = { id: 1, x: a0.x + 60, y: a0.y + 30 };
+    moveTouches(renderer, 'events', [second], second);
+    expect(onNodeDrag).toHaveBeenCalledTimes(1);
+    expect(onNodeDrag.mock.calls[0]![0]).toBe(graphNodes[0]);
+    expect(onNodeDrag.mock.calls[0]![1].x).toBeCloseTo(a0.x + 60, 6);
+    expect(onNodeDrag.mock.calls[0]![1].y).toBeCloseTo(a0.y + 30, 6);
+
+    releaseTouch(renderer, 'events', second);
+    expect(onNodeDragEnd).toHaveBeenCalledTimes(1);
+    expect(onNodeDragEnd.mock.calls[0]![1].x).toBeCloseTo(a0.x + 60, 6);
+    expect(onNodeDragEnd.mock.calls[0]![1].y).toBeCloseTo(a0.y + 30, 6);
+
+    // Termination also closes an in-flight drag exactly once.
+    const pinned = dotInfo(renderer, 'events', 'a');
+    grantTouch(renderer, 'events', { id: 1, x: pinned.x, y: pinned.y });
+    const third: TouchPoint = { id: 1, x: pinned.x + 20, y: pinned.y + 12 };
+    moveTouches(renderer, 'events', [third], third);
+    expect(onNodeDragStart).toHaveBeenCalledTimes(2);
+    terminateTouch(renderer, 'events');
+    expect(onNodeDragEnd).toHaveBeenCalledTimes(2);
+    expect(onNodeDragEnd.mock.calls[1]![1].x).toBeCloseTo(pinned.x + 20, 6);
+    expect(onNodeDragEnd.mock.calls[1]![1].y).toBeCloseTo(pinned.y + 12, 6);
+  });
+
   it('drags nodes in graph coordinates while zoomed', () => {
     const onNodePress = jest.fn();
     const renderer = renderGraph({

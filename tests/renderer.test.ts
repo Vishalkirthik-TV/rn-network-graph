@@ -12,8 +12,12 @@ import {
 import {
   DEFAULT_NETWORK_GRAPH_THEME,
   resolveNetworkGraphTheme,
+  THEME_PRESETS,
 } from '../src/renderer/theme';
-import type { NetworkGraphTheme } from '../src/renderer/theme';
+import type {
+  NetworkGraphTheme,
+  NetworkGraphThemeInput,
+} from '../src/renderer/theme';
 
 describe('network graph theme', () => {
   it('exposes frozen defaults and resolves them when no overrides are given', () => {
@@ -84,6 +88,33 @@ describe('network graph theme', () => {
     expect(nonNumeric.edgeLabelFontSize).toBe(
       DEFAULT_NETWORK_GRAPH_THEME.edgeLabelFontSize,
     );
+  });
+
+  it('resolves theme presets by name and keeps the default for unknown names', () => {
+    expect(Object.isFrozen(THEME_PRESETS)).toBe(true);
+    expect(THEME_PRESETS.dark).toBe(DEFAULT_NETWORK_GRAPH_THEME);
+    for (const name of ['dark', 'light', 'midnight'] as const) {
+      expect(Object.isFrozen(THEME_PRESETS[name])).toBe(true);
+      expect(resolveNetworkGraphTheme(name)).toBe(THEME_PRESETS[name]);
+    }
+
+    const light = resolveNetworkGraphTheme('light');
+    expect(light.background).toBe('#F8FAFC');
+    expect(light.label).toBe('#1E293B');
+
+    const unknown = 'solarized' as unknown as NetworkGraphThemeInput;
+    expect(resolveNetworkGraphTheme(unknown)).toEqual(
+      DEFAULT_NETWORK_GRAPH_THEME,
+    );
+
+    // Presets can be spread into partial overrides.
+    const custom = resolveNetworkGraphTheme({
+      ...THEME_PRESETS.light,
+      node: '#0EA5E9',
+    });
+    expect(custom.background).toBe('#F8FAFC');
+    expect(custom.node).toBe('#0EA5E9');
+    expect(THEME_PRESETS.light.node).toBe('#2563EB');
   });
 });
 

@@ -41,6 +41,9 @@ export interface ForceConfig {
   seed: number;
 }
 
+/** Name of a built-in force preset in {@link FORCE_PRESETS}. */
+export type ForcePresetName = 'balanced' | 'compact' | 'clustered' | 'spread';
+
 /** A node inside a running simulation, with its computed position and velocity. */
 export interface SimulationNode {
   /** Matches the `id` of the input node. */
@@ -91,6 +94,11 @@ export interface SimulationOptions {
    * placement. Falls back to 320 when not a positive finite number.
    */
   height: number;
-  /** Optional overrides for the default {@link ForceConfig}. */
+  /**
+   * Optional name of a built-in force preset (see `FORCE_PRESETS`). Any
+   * fields in `config` override the preset.
+   */
+  preset?: ForcePresetName;
+  /** Optional overrides for the default or preset {@link ForceConfig}. */
   config?: Partial<ForceConfig>;
 }

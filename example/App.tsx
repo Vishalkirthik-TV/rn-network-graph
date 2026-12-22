@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -12,21 +12,21 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { NetworkGraph, validateGraph } from 'rn-network-graph';
-import type { GraphEdge, GraphNode } from 'rn-network-graph';
+import type {
+  ForcePresetName,
+  GraphEdge,
+  GraphNode,
+  RenderNode,
+} from 'rn-network-graph';
 import { DEMO_EDGES, DEMO_NODES } from './demoGraph';
 
 /**
- * Milestone 5 preview.
+ * Milestone 6 preview.
  *
  * The canvas in the header is a `<NetworkGraph />` imported from the built
- * `rn-network-graph` package. Edges and arrowheads are drawn as SVG inside one
- * `react-native-svg` `<Svg>`; every node is a small native view dot with its
- * label beside it. The layout animates from the deterministic golden-angle
- * spiral until the force simulation cools.
- *
- * The whole canvas is interactive: drag the background to pan, pinch to zoom,
- * drag nodes to move and pin them, and tap nodes, edges or background to see
- * the callbacks fire in the status readout below.
+ * `rn-network-graph` package. It shows the developer-experience features:
+ * force presets, theme presets, custom node rendering through `renderNode`,
+ * and the long-press / drag lifecycle callbacks.
  *
  * The validator lab below imports `validateGraph()` from the same package and
  * checks sample graphs on tap.
@@ -89,6 +89,13 @@ const VALIDATOR_SAMPLES: ValidatorSample[] = [
 const MIN_SEED = 1;
 const MAX_SEED = 9;
 
+const FORCE_PRESET_NAMES: ForcePresetName[] = [
+  'balanced',
+  'compact',
+  'clustered',
+  'spread',
+];
+
 export default function App() {
   const { width: screenWidth } = useWindowDimensions();
   const canvasWidth = Math.min(screenWidth - 40, 420);
@@ -109,8 +116,33 @@ export default function App() {
   const [runId, setRunId] = useState(0);
   const [animate, setAnimate] = useState(true);
   const [showEdgeLabels, setShowEdgeLabels] = useState(false);
+  const [preset, setPreset] = useState<ForcePresetName>('balanced');
+  const [customNodes, setCustomNodes] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [lastTap, setLastTap] = useState<string | null>(null);
+
+  // A ring-style node body: proportional border, tinted by the node colour and
+  // highlighted while pinned. Memoised so the graph keeps its render skipping.
+  const renderNode = useCallback<RenderNode>(
+    (node, { radius, pinned }) => {
+      const color = node.color ?? '#7DD3FC';
+      return (
+        <View
+          style={{
+            width: radius * 2,
+            height: radius * 2,
+            borderRadius: radius,
+            borderWidth: Math.max(1.5, radius * 0.35),
+            borderColor: color,
+            backgroundColor: pinned
+              ? 'rgba(244, 114, 182, 0.4)'
+              : 'rgba(255, 255, 255, 0.08)',
+          }}
+        />
+      );
+    },
+    [],
+  );
 
   const nextSeed = seed >= MAX_SEED ? MIN_SEED : seed + 1;
 
@@ -147,7 +179,7 @@ export default function App() {
             <View style={styles.eyebrow}>
               <View style={styles.eyebrowDot} />
               <Text style={styles.eyebrowText}>
-                MILESTONE 5 · INTERACTIONS
+                MILESTONE 6 · DEVELOPER EXPERIENCE
               </Text>
             </View>
             <View style={styles.countPill}>
@@ -169,11 +201,19 @@ export default function App() {
           height={canvasHeight}
           // Slightly more gravity than the default keeps 24 nodes inside
           // phone-width canvases; the default nodeRadius is already 6 px.
+          preset={preset}
           config={{ seed, gravity: 0.01 }}
           animate={animate}
           showEdgeLabels={showEdgeLabels}
+          renderNode={customNodes ? renderNode : undefined}
           onNodePress={(node) =>
             setLastTap(`node · ${node.label ?? node.id}`)
+          }
+          onNodeLongPress={(node) =>
+            setLastTap(`long-press · ${node.label ?? node.id}`)
+          }
+          onNodeDragEnd={(node) =>
+            setLastTap(`dropped · ${node.label ?? node.id}`)
           }
           onEdgePress={(edge) =>
             setLastTap(
@@ -189,12 +229,13 @@ export default function App() {
         <View style={[styles.controls, { width: canvasWidth }]}>
           <View style={styles.statusBlock}>
             <Text style={styles.statusEyebrow}>
-              ZOOM {Math.round(zoom * 100)}% · SEED {seed}
+              ZOOM {Math.round(zoom * 100)}% · SEED {seed} ·{' '}
+              {preset.toUpperCase()}
             </Text>
             <Text style={styles.statusText}>
               {lastTap === null
-                ? 'Drag a node, pan the canvas or pinch to zoom'
-                : `Tapped ${lastTap}`}
+                ? 'Drag a node, hold it, pan the canvas or pinch to zoom'
+                : `Last ${lastTap}`}
             </Text>
           </View>
           <View style={styles.controlButtons}>
@@ -281,6 +322,59 @@ export default function App() {
               {showEdgeLabels ? 'Edge labels on' : 'Edge labels off'}
             </Text>
           </Pressable>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: customNodes }}
+            accessibilityLabel="Render custom node bodies"
+            onPress={() => setCustomNodes((value) => !value)}
+            style={({ pressed }) => [
+              styles.toggleChip,
+              customNodes && styles.toggleChipOn,
+              pressed && styles.controlButtonPressed,
+            ]}
+          >
+            <View
+              style={[styles.toggleDot, customNodes && styles.toggleDotOn]}
+            />
+            <Text
+              style={[
+                styles.toggleChipText,
+                customNodes && styles.toggleChipTextOn,
+              ]}
+            >
+              {customNodes ? 'Custom nodes on' : 'Custom nodes off'}
+            </Text>
+          </Pressable>
+        </View>
+
+        <View style={[styles.toggles, { width: canvasWidth }]}>
+          <Text style={styles.presetLabel}>PRESET</Text>
+          {FORCE_PRESET_NAMES.map((name) => {
+            const selected = name === preset;
+            return (
+              <Pressable
+                key={name}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`Use the ${name} force preset`}
+                onPress={() => setPreset(name)}
+                style={({ pressed }) => [
+                  styles.toggleChip,
+                  selected && styles.toggleChipOn,
+                  pressed && styles.controlButtonPressed,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.toggleChipText,
+                    selected && styles.toggleChipTextOn,
+                  ]}
+                >
+                  {name}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
         <View style={[styles.notes, { width: canvasWidth }]}>
@@ -289,20 +383,19 @@ export default function App() {
             Twenty-four nodes and thirty-three edges in five colour-coded
             clusters, rendered by{' '}
             <Text style={styles.code}>&lt;NetworkGraph /&gt;</Text> from{' '}
-            <Text style={styles.code}>rn-network-graph</Text>. Edges and
-            arrowheads are SVG inside one{' '}
-            <Text style={styles.code}>react-native-svg</Text> canvas; each node
-            is a small native dot with its label beside it. Drag the background
-            to pan, pinch with two fingers to zoom, drag any node to move and
-            pin it, and tap a node, an edge or empty space — the readout above
-            shows which callback fired. Replay and Next seed remount the graph,
-            which also resets the zoom and releases every pinned node.
+            <Text style={styles.code}>rn-network-graph</Text>. The preset chips
+            switch force layouts, Custom nodes swaps the default dots for your
+            own <Text style={styles.code}>renderNode</Text> content (the ring
+            turns pink while a node is pinned), and holding a node or dropping
+            one after a drag updates the readout above. Pan, pinch, tap and
+            drag all still work. Replay and Next seed remount the graph, which
+            resets the zoom and releases every pinned node.
           </Text>
           <View style={styles.chips}>
-            <Text style={styles.chip}>Pan &amp; pinch zoom</Text>
-            <Text style={styles.chip}>Draggable nodes</Text>
-            <Text style={styles.chip}>Tap callbacks</Text>
-            <Text style={styles.chip}>Same look at every zoom</Text>
+            <Text style={styles.chip}>Force presets</Text>
+            <Text style={styles.chip}>Theme presets</Text>
+            <Text style={styles.chip}>Custom renderNode</Text>
+            <Text style={styles.chip}>Long press &amp; drag events</Text>
             <Text style={styles.chip}>No WebView</Text>
           </View>
         </View>
@@ -545,6 +638,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#0D1626',
     borderWidth: 1,
     borderColor: '#1B2A44',
+  },
+  presetLabel: {
+    color: '#7C8DA6',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1,
+    marginRight: 2,
   },
   toggleChipOn: {
     backgroundColor: '#12243F',

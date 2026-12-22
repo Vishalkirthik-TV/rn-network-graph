@@ -3,7 +3,7 @@ import type { GraphChanges, NormalizedGraph } from '../graph/types';
 import { normalizeGraph } from '../graph/validate';
 import type { GraphEdge, GraphNode } from '../types';
 import { resolveCollisions } from './collision';
-import { resolveForceConfig } from './config';
+import { resolvePresetForceConfig } from './config';
 import {
   applyGravity,
   applyLinkForces,
@@ -12,6 +12,7 @@ import {
 } from './forces';
 import type {
   ForceConfig,
+  ForcePresetName,
   SimulationEdge,
   SimulationNode,
   SimulationOptions,
@@ -159,7 +160,9 @@ export class ForceSimulation {
   constructor(options: SimulationOptions) {
     this._width = resolveDimension(options.width, DEFAULT_VIEWPORT_WIDTH);
     this._height = resolveDimension(options.height, DEFAULT_VIEWPORT_HEIGHT);
-    this._config = Object.freeze(resolveForceConfig(options.config));
+    this._config = Object.freeze(
+      resolvePresetForceConfig(options.preset, options.config),
+    );
     this._graph = normalizeGraph(options.nodes, options.edges);
 
     const count = this._graph.nodes.length;
@@ -318,17 +321,22 @@ export class ForceSimulation {
   }
 
   /**
-   * Replaces the force configuration with `overrides` merged over the
-   * defaults.
+   * Replaces the force configuration with `overrides` merged over the given
+   * `preset`, or over the defaults when no preset is given.
    *
-   * Unspecified fields return to their default values, so calling
-   * `setConfig()` resets everything. Invalid values are guarded the same way
-   * as in the constructor. If any value actually changed, runtime collision
-   * radii are refreshed and a non-empty simulation is reheated so the new
-   * forces take effect.
+   * Unspecified fields take their value from the preset (or the defaults), so
+   * calling `setConfig()` resets everything. Invalid values are guarded the
+   * same way as in the constructor. If any value actually changed, runtime
+   * collision radii are refreshed and a non-empty simulation is reheated so
+   * the new forces take effect.
    */
-  setConfig(overrides?: Partial<ForceConfig> | null): this {
-    const nextConfig = Object.freeze(resolveForceConfig(overrides));
+  setConfig(
+    overrides?: Partial<ForceConfig> | null,
+    preset?: ForcePresetName,
+  ): this {
+    const nextConfig = Object.freeze(
+      resolvePresetForceConfig(preset, overrides),
+    );
     if (configsEqual(this._config, nextConfig)) {
       return this;
     }

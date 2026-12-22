@@ -1,4 +1,4 @@
-import type { ForceConfig } from './types';
+import type { ForceConfig, ForcePresetName } from './types';
 
 /**
  * Default force configuration.
@@ -22,12 +22,98 @@ export const DEFAULT_FORCE_CONFIG: Readonly<ForceConfig> = Object.freeze({
   seed: 1,
 });
 
+/**
+ * Named force configurations for common layouts. Each preset is a complete,
+ * frozen {@link ForceConfig}; individual fields can still be overridden on
+ * top of it through `config`.
+ *
+ * - `balanced` — the default tuning.
+ * - `compact` — shorter links and stronger gravity for tight, small graphs.
+ * - `clustered` — short, stiff links keep connected groups tightly packed.
+ * - `spread` — longer links and stronger repulsion for airy layouts.
+ */
+export const FORCE_PRESETS: Readonly<
+  Record<ForcePresetName, Readonly<ForceConfig>>
+> = Object.freeze({
+  balanced: DEFAULT_FORCE_CONFIG,
+  compact: Object.freeze({
+    ...DEFAULT_FORCE_CONFIG,
+    repulsion: 170,
+    linkDistance: 62,
+    linkStrength: 0.12,
+    gravity: 0.018,
+  }),
+  clustered: Object.freeze({
+    ...DEFAULT_FORCE_CONFIG,
+    repulsion: 380,
+    linkDistance: 54,
+    linkStrength: 0.22,
+    gravity: 0.012,
+  }),
+  spread: Object.freeze({
+    ...DEFAULT_FORCE_CONFIG,
+    repulsion: 520,
+    linkDistance: 150,
+    linkStrength: 0.06,
+    gravity: 0.0035,
+  }),
+});
+
+/** `true` for the name of a built-in force preset. */
+export function isForcePresetName(value: unknown): value is ForcePresetName {
+  return (
+    typeof value === 'string' &&
+    Object.prototype.hasOwnProperty.call(FORCE_PRESETS, value)
+  );
+}
+
+/** Resolves a preset name to its config, falling back to the default preset. */
+export function resolveForcePreset(preset: unknown): Readonly<ForceConfig> {
+  return isForcePresetName(preset)
+    ? FORCE_PRESETS[preset]
+    : DEFAULT_FORCE_CONFIG;
+}
+
 function finiteOr(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Merges `overrides` over a base config and guards against unusable values.
+ *
+ * Non-numeric or non-finite entries fall back to the base value. Values
+ * outside their sensible range are clamped: strengths and paddings cannot go
+ * negative, `damping` is kept between 0 and 1, and `alphaDecay` / `alphaMin`
+ * stay inside bounds that let the simulation actually cool down.
+ */
+function mergeForceConfig(
+  base: Readonly<ForceConfig>,
+  overrides?: Partial<ForceConfig> | null,
+): ForceConfig {
+  const source = overrides ?? {};
+  return {
+    repulsion: Math.max(0, finiteOr(source.repulsion, base.repulsion)),
+    linkDistance: Math.max(0, finiteOr(source.linkDistance, base.linkDistance)),
+    linkStrength: Math.max(0, finiteOr(source.linkStrength, base.linkStrength)),
+    gravity: Math.max(0, finiteOr(source.gravity, base.gravity)),
+    damping: clamp(finiteOr(source.damping, base.damping), 0, 1),
+    nodeRadius: Math.max(0, finiteOr(source.nodeRadius, base.nodeRadius)),
+    collisionPadding: Math.max(
+      0,
+      finiteOr(source.collisionPadding, base.collisionPadding),
+    ),
+    alphaDecay: clamp(
+      finiteOr(source.alphaDecay, base.alphaDecay),
+      0.000001,
+      0.999999,
+    ),
+    alphaMin: clamp(finiteOr(source.alphaMin, base.alphaMin), 0.000001, 0.5),
+    seed: finiteOr(source.seed, base.seed),
+  };
 }
 
 /**
@@ -41,47 +127,16 @@ function clamp(value: number, min: number, max: number): number {
 export function resolveForceConfig(
   overrides?: Partial<ForceConfig> | null,
 ): ForceConfig {
-  const source = overrides ?? {};
-  return {
-    repulsion: Math.max(
-      0,
-      finiteOr(source.repulsion, DEFAULT_FORCE_CONFIG.repulsion),
-    ),
-    linkDistance: Math.max(
-      0,
-      finiteOr(source.linkDistance, DEFAULT_FORCE_CONFIG.linkDistance),
-    ),
-    linkStrength: Math.max(
-      0,
-      finiteOr(source.linkStrength, DEFAULT_FORCE_CONFIG.linkStrength),
-    ),
-    gravity: Math.max(
-      0,
-      finiteOr(source.gravity, DEFAULT_FORCE_CONFIG.gravity),
-    ),
-    damping: clamp(
-      finiteOr(source.damping, DEFAULT_FORCE_CONFIG.damping),
-      0,
-      1,
-    ),
-    nodeRadius: Math.max(
-      0,
-      finiteOr(source.nodeRadius, DEFAULT_FORCE_CONFIG.nodeRadius),
-    ),
-    collisionPadding: Math.max(
-      0,
-      finiteOr(source.collisionPadding, DEFAULT_FORCE_CONFIG.collisionPadding),
-    ),
-    alphaDecay: clamp(
-      finiteOr(source.alphaDecay, DEFAULT_FORCE_CONFIG.alphaDecay),
-      0.000001,
-      0.999999,
-    ),
-    alphaMin: clamp(
-      finiteOr(source.alphaMin, DEFAULT_FORCE_CONFIG.alphaMin),
-      0.000001,
-      0.5,
-    ),
-    seed: finiteOr(source.seed, DEFAULT_FORCE_CONFIG.seed),
-  };
+  return mergeForceConfig(DEFAULT_FORCE_CONFIG, overrides);
+}
+
+/**
+ * Resolves a force preset (falling back to the default) and merges `overrides`
+ * on top of it. Invalid override values fall back to the preset's value.
+ */
+export function resolvePresetForceConfig(
+  preset: unknown,
+  overrides?: Partial<ForceConfig> | null,
+): ForceConfig {
+  return mergeForceConfig(resolveForcePreset(preset), overrides);
 }

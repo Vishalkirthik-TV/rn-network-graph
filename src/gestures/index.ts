@@ -9,6 +9,7 @@ export {
 export type { EdgeHitOptions, NodeHitOptions } from './hitTest';
 export {
   DRAG_HEAT,
+  LONG_PRESS_MS,
   STATIC_DRAG_SETTLE_HEAT,
   TAP_SLOP,
   useGraphGestures,

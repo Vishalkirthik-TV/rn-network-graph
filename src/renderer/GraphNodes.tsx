@@ -8,6 +8,36 @@ import type { GraphNode } from '../types';
 import { computeNodeLabelLayout } from './geometry';
 import type { NetworkGraphTheme } from './theme';
 
+/**
+ * Screen-space information passed to a custom node renderer.
+ *
+ * All values are in canvas pixels after the pan/zoom viewport has been
+ * applied, so custom content scales and moves with the rest of the graph.
+ */
+export interface NodeRenderInfo {
+  /** Horizontal screen position of the node's centre. */
+  x: number;
+  /** Vertical screen position of the node's centre. */
+  y: number;
+  /** Screen-space radius: the node's radius multiplied by the zoom scale. */
+  radius: number;
+  /** Current zoom scale. */
+  scale: number;
+  /** `true` while the node is pinned, for example after a drag. */
+  pinned: boolean;
+}
+
+/**
+ * Renders the body of a node when passed as `renderNode` to
+ * `<NetworkGraph />`.
+ *
+ * The return value is placed inside a square of side `2 * radius` centred on
+ * the node, so `radius` (or `node.radius`) also defines the node's visual size
+ * and collision clearance. The default label is still drawn beside the node
+ * unless `showLabels` is `false`.
+ */
+export type RenderNode = (node: GraphNode, info: NodeRenderInfo) => ReactNode;
+
 export interface GraphNodesProps {
   nodes: readonly SimulationNode[];
   theme: Readonly<NetworkGraphTheme>;
@@ -16,6 +46,8 @@ export interface GraphNodesProps {
   width: number;
   /** Pan/zoom transform applied to graph coordinates. */
   viewport: GraphViewport;
+  /** Optional custom renderer replacing the default dot body. */
+  renderNode?: RenderNode;
   /** When provided, accessible dots offer an activate action. */
   onNodePress?: (node: GraphNode) => void;
   testID?: string;
@@ -30,36 +62,43 @@ function resolveNodeLabel(node: SimulationNode): string {
   return typeof label === 'string' && label.trim().length > 0 ? label : node.id;
 }
 
-interface NodeDotProps {
+interface NodeVisualProps {
   id: string;
   graphNode: GraphNode;
   /** Screen-space centre and radius, already through the viewport. */
   x: number;
   y: number;
   radius: number;
+  scale: number;
+  pinned: boolean;
   label: string;
   color: string;
+  renderNode?: RenderNode;
   onPress?: (node: GraphNode) => void;
   testID?: string;
 }
 
 /**
- * One node dot. Memoised on its projected position so that, when only a few
- * nodes move (dragging one node, for example), every other dot skips
+ * One node body: either the default coloured dot or the result of
+ * `renderNode`. Memoised on its projected position so that, when only a few
+ * nodes move (dragging one node, for example), every other node skips
  * rendering completely. Position is applied with a transform instead of
- * `left`/`top` so moving a dot does not trigger layout on the native side.
+ * `left`/`top` so moving a node does not trigger layout on the native side.
  */
-const NodeDot = memo(function NodeDot({
+const NodeVisual = memo(function NodeVisual({
   id,
   graphNode,
   x,
   y,
   radius,
+  scale,
+  pinned,
   label,
   color,
+  renderNode,
   onPress,
   testID,
-}: NodeDotProps) {
+}: NodeVisualProps) {
   const diameter = radius * 2;
   return (
     <View
@@ -70,19 +109,24 @@ const NodeDot = memo(function NodeDot({
       onAccessibilityTap={onPress ? () => onPress(graphNode) : undefined}
       testID={testID ? `${testID}-node-${id}` : undefined}
       style={[
-        styles.dot,
+        styles.box,
         {
           width: diameter,
           height: diameter,
-          borderRadius: radius,
-          backgroundColor: color,
           transform: [
             { translateX: x - radius },
             { translateY: y - radius },
           ],
         },
+        renderNode
+          ? styles.customBox
+          : { borderRadius: radius, backgroundColor: color },
       ]}
-    />
+    >
+      {renderNode
+        ? renderNode(graphNode, { x, y, radius, scale, pinned })
+        : null}
+    </View>
   );
 });
 
@@ -97,7 +141,7 @@ interface NodeLabelProps {
   color: string;
 }
 
-/** One node label, memoised like {@link NodeDot}. */
+/** One node label, memoised like {@link NodeVisual}. */
 const NodeLabel = memo(function NodeLabel({
   label,
   x,
@@ -147,9 +191,10 @@ const NodeLabel = memo(function NodeLabel({
 });
 
 /**
- * Renders nodes as native views: a small coloured dot per node plus an
- * optional text label sitting beside it (flipping side near the right edge).
- * Positions, dot radii and label sizes follow the viewport transform.
+ * Renders nodes as native views: a small coloured dot per node (or custom
+ * content from `renderNode`) plus an optional text label sitting beside it
+ * (flipping side near the right edge). Positions, radii and label sizes follow
+ * the viewport transform.
  */
 export function GraphNodes({
   nodes,
@@ -157,6 +202,7 @@ export function GraphNodes({
   showLabels,
   width,
   viewport,
+  renderNode,
   onNodePress,
   testID,
 }: GraphNodesProps) {
@@ -167,7 +213,7 @@ export function GraphNodes({
   const labelFontSize = theme.labelFontSize * scale;
 
   // Keep one stable callback so inline `onNodePress` props on the parent do
-  // not invalidate every memoised dot when the parent re-renders.
+  // not invalidate every memoised node when the parent re-renders.
   const pressRef = useRef(onNodePress);
   pressRef.current = onNodePress;
   const handlePress = useCallback((node: GraphNode) => {
@@ -181,15 +227,18 @@ export function GraphNodes({
     const projected = projectNode(node, viewport);
     const label = resolveNodeLabel(node);
     dots.push(
-      <NodeDot
+      <NodeVisual
         key={`dot-${node.id}`}
         id={node.id}
         graphNode={node.graphNode}
         x={projected.x}
         y={projected.y}
         radius={projected.radius}
+        scale={scale}
+        pinned={node.fixed}
         label={label}
         color={resolveNodeColor(node.graphNode.color, theme.node)}
+        renderNode={renderNode}
         onPress={pressHandler}
         testID={testID}
       />,
@@ -219,10 +268,14 @@ export function GraphNodes({
 }
 
 const styles = StyleSheet.create({
-  dot: {
+  box: {
     position: 'absolute',
     left: 0,
     top: 0,
+  },
+  customBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   label: {
     position: 'absolute',
