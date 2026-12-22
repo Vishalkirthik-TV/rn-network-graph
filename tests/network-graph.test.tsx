@@ -561,6 +561,10 @@ describe('NetworkGraph rendering', () => {
     const layer = byType(asJson(transformed), 'View').find(
       (node) => node.props.testID === 'mode-node-layer',
     )!;
+    expect(layer.props).toMatchObject({
+      renderToHardwareTextureAndroid: true,
+      shouldRasterizeIOS: true,
+    });
     expect(flattenStyle(layer.props.style).transform).toEqual([
       { translateX: 0 },
       { translateY: 0 },

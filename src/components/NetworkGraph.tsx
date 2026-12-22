@@ -267,6 +267,11 @@ function NetworkGraphCanvas({
       <View
         pointerEvents="none"
         testID={transformMode && testID ? `${testID}-node-layer` : undefined}
+        // Moving/scaling a whole layer re-rasterises its children every frame
+        // unless the platform caches it. A hardware texture turns pan/zoom
+        // into a GPU operation on one cached layer.
+        renderToHardwareTextureAndroid={transformMode}
+        shouldRasterizeIOS={transformMode}
         style={[StyleSheet.absoluteFill, layerStyle]}
       >
         <GraphNodes
