@@ -6,6 +6,17 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1]
+
+Documentation-only patch: no runtime changes.
+
+### Fixed
+
+- The README shipped with `0.1.0` was packed before the release, so the npm
+  package page still described the project as pre-release. It now documents
+  the full released feature set, the presets, `renderNode`, interaction
+  events and `viewportMode`, and includes a demo screenshot.
+
 ## [0.1.0]
 
 First public release. Highlights:
