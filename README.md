@@ -1,10 +1,12 @@
 # rn-network-graph
 
+[![CI](https://github.com/Vishalkirthik-TV/rn-network-graph/actions/workflows/ci.yml/badge.svg)](https://github.com/Vishalkirthik-TV/rn-network-graph/actions/workflows/ci.yml)
+
 **A lightweight, interactive network graph canvas for React Native — with a React Flow-like feel.**
 
 Built for Expo and bare React Native. Native views and SVG under the hood: no WebView, no web runtime, no native modules of our own.
 
-> **Status: in development.** Milestones 1–5 are in place: the data model, the deterministic force layout engine, the SVG `<NetworkGraph />` renderer and touch interactions. The `example/` Expo app renders a 24-node graph with the component and lets you pan, pinch-zoom, drag nodes and tap nodes or edges. Custom nodes, presets and the npm release are still ahead (Milestones 6–7) — nothing is published to npm yet.
+> **Status: pre-release.** Milestones 1–6 are done: data model, deterministic force engine, SVG renderer, interactions, and developer experience (force/theme presets, `renderNode`, long-press and drag lifecycle events). The `example/` Expo app demos all of it. Milestone 7 (release tooling, CI and npm publish) is in progress; nothing is published to npm yet.
 
 ## Quick start
 
