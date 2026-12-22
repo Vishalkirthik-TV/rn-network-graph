@@ -4,7 +4,7 @@
 
 Built for Expo and bare React Native. Native views and SVG under the hood: no WebView, no web runtime, no native modules of our own.
 
-> **Status: in development.** Milestones 1–4 are in place: the data model, the deterministic force layout engine and the SVG `<NetworkGraph />` renderer. The `example/` Expo app renders a 24-node graph with the component. Touch interactions (pan, zoom, drag, taps), custom nodes and the npm release are still ahead (Milestones 5–7) — nothing is published to npm yet.
+> **Status: in development.** Milestones 1–5 are in place: the data model, the deterministic force layout engine, the SVG `<NetworkGraph />` renderer and touch interactions. The `example/` Expo app renders a 24-node graph with the component and lets you pan, pinch-zoom, drag nodes and tap nodes or edges. Custom nodes, presets and the npm release are still ahead (Milestones 6–7) — nothing is published to npm yet.
 
 ## Quick start
 
@@ -34,10 +34,12 @@ const edges = [
   width={350}
   height={420}
   config={{ seed: 1, gravity: 0.01 }}
+  onNodePress={(node) => console.log('node', node.id)}
+  onEdgePress={(edge) => console.log('edge', edge.id)}
 />;
 ```
 
-The default look is a dark Obsidian-style graph: small coloured dots, light labels placed beside their dots, thin translucent edges, and arrowheads for `directed` edges. Invalid nodes and edges are skipped automatically.
+The default look is a dark Obsidian-style graph: small coloured dots, light labels placed beside their dots, thin translucent edges, and arrowheads for `directed` edges. Invalid nodes and edges are skipped automatically. Touch interactions — pan, pinch zoom, node dragging and tap callbacks — work out of the box with no extra dependencies.
 
 ### `<NetworkGraph />` props
 
@@ -51,9 +53,18 @@ The default look is a dark Obsidian-style graph: small coloured dots, light labe
 | `animate`        | `boolean`                       | `true`                  | Animates the layout with `requestAnimationFrame` until it settles. Set to `false` to jump straight to the settled layout.                       |
 | `showLabels`     | `boolean`                       | `true`                  | Shows node labels beside their dots.                                                                                                            |
 | `showEdgeLabels` | `boolean`                       | `true`                  | Shows a pill label on edges that define `label`.                                                                                                |
+| `onNodePress`    | `(node: GraphNode) => void`     | –                       | Called when a node is tapped without dragging. Receives the validated node, including `data`.                                                    |
+| `onEdgePress`    | `(edge: GraphEdge) => void`     | –                       | Called when an edge (line, arrowhead area or label pill) is tapped.                                                                             |
+| `onBackgroundPress` | `() => void`                 | –                       | Called when empty canvas background is tapped.                                                                                                  |
+| `onViewportChange` | `(viewport: GraphViewport) => void` | –               | Called whenever panning or pinching changes the viewport (`{ x, y, scale }`).                                                                    |
+| `panEnabled`     | `boolean`                       | `true`                  | Allows one-finger panning on the background and two-finger panning while pinching.                                                              |
+| `zoomEnabled`    | `boolean`                       | `true`                  | Allows pinch-to-zoom.                                                                                                                           |
+| `dragEnabled`    | `boolean`                       | `true`                  | Allows dragging nodes to move and pin them.                                                                                                     |
+| `minZoom`        | `number`                        | `0.5`                   | Minimum pinch zoom scale. Invalid values fall back to the default; if `minZoom` exceeds `maxZoom` they are swapped.                            |
+| `maxZoom`        | `number`                        | `2.5`                   | Maximum pinch zoom scale.                                                                                                                       |
 | `theme`          | `Partial<NetworkGraphTheme>`    | dark theme              | Colour and typography overrides.                                                                                                                |
 | `style`          | `StyleProp<ViewStyle>`          | –                       | Extra style for the outer container, e.g. `borderRadius`, borders or flex sizing.                                                               |
-| `testID`         | `string`                        | –                       | Test identifier for the container; node dots use `${testID}-node-${id}`.                                                                        |
+| `testID`         | `string`                        | –                       | Test identifier for the container. Node dots use `${testID}-node-${id}` and the touch surface uses `${testID}-surface`.                         |
 
 ### Rendering
 
@@ -61,6 +72,26 @@ The default look is a dark Obsidian-style graph: small coloured dots, light labe
 - **Native nodes** — each node is a small React Native `View` dot with a `Text` label beside it. Labels flip to the left side of the dot near the right edge so they are not clipped. Dots expose an accessible `"<label> node"` image role; labels are hidden from screen readers to avoid duplicates.
 - **Measured or fixed size** — pass `width` / `height` for a fixed canvas, or omit them and let the component measure its container. The simulation is created once the size is known, so the starting spiral is always deterministic.
 - **Animation** — the simulation starts at full heat from a seeded golden-angle spiral and cools in 300 ticks (about five seconds at 60 fps with the default config). `animate={false}` settles it synchronously before paint. Changing nodes or edges keeps existing node positions; added or rewired topology reheats the layout, while label, colour and radius updates do not move anything. Changing `config.seed` reheats from the current positions — remount the component (change its `key`) for a fresh seeded starting layout.
+- **Viewport** — panning and zooming apply a viewport transform to both layers: edge lines, arrowheads, arrow gaps, label pills, dots, dot radii, node labels and text sizes all scale together, so the graph looks the same at any zoom. The simulation always works in graph coordinates, so the layout is never disturbed by the camera.
+
+### Interactions
+
+Every `<NetworkGraph />` is interactive out of the box, using only React Native's built-in responder system — no gesture-handler library:
+
+| Gesture | What happens |
+| --- | --- |
+| One finger on the background | Pans the canvas. Panning changes only the viewport (`screen = graph * scale + offset`), never the layout. |
+| Two fingers | Pinch to zoom around the midpoint between the fingers, clamped to `minZoom`–`maxZoom` (0.5×–2.5× by default), and pan with the midpoint at the same time. Lifting one finger continues as a pan with the other; a pinch never counts as a tap. |
+| One finger on a node | Tap to call `onNodePress(node)`, or drag to move the node. A dragged node stays pinned where you drop it while its neighbours settle around it. |
+| One finger on an edge | Tap to call `onEdgePress(edge)`. The touch target covers the drawn line (trimmed at the target for directed edges) and the label pill when edge labels are shown. |
+| One finger on empty space | Tap to call `onBackgroundPress()`. |
+
+- **Hit testing** — nodes win over edges. Every dot gets a generous touch target of at least 18 px in radius (or the scaled dot radius plus 6 px for larger dots) so small dots stay easy to tap on a phone; edges accept touches within 10 px of the line or label pill. Hit testing uses the current viewport, so taps stay accurate while panned or zoomed.
+- **Tap slop** — a touch only becomes a pan or drag after the finger moves 8 px; anything shorter still counts as a tap. Finger jitter never fires both a tap and a pan.
+- **Dragging and pins** — dragging updates the node's pinned position in graph coordinates, so the dot tracks your finger one-to-one at any zoom. Dropping leaves the node pinned and tapping it still fires `onNodePress`. With `animate` on, neighbours follow along live; with `animate={false}` they stay still during the drag and settle synchronously when you let go.
+- **Callbacks** — `onNodePress` receives the validated `GraphNode` (including your `data`), `onEdgePress` receives the `GraphEdge`, and `onBackgroundPress` takes no arguments. They fire on release, never after a drag or pinch. When `panEnabled` is `false`, a pinch still zooms around the midpoint where the pinch started; when `zoomEnabled` is `false`, two fingers pan without changing the scale. If every gesture is disabled and no press callback is passed, no touch surface is rendered.
+- **Viewport and resetting** — observe the camera with `onViewportChange` (`GraphViewport` = `{ x, y, scale }`; `DEFAULT_MIN_ZOOM` and `DEFAULT_MAX_ZOOM` are exported too). The component owns the viewport and pins, so to reset them (and restart the layout) remount it by changing its `key`.
+- **Accessibility** — when `onNodePress` is provided, each dot becomes an accessible button with an activate action that calls `onNodePress`, so screen-reader users can open nodes without aiming at the canvas.
 
 ### Theme
 
@@ -151,6 +182,7 @@ How it behaves:
 - **Caller-driven** — `tick()` advances one tick and returns `true` while the layout still has heat; `tick(n)` advances up to `n` ticks at once. It returns `false` once settled (`alpha` cooled below `alphaMin`).
 - **Full force model** — pairwise repulsion, edge springs that pull connected nodes toward `linkDistance`, gravity toward the viewport centre (scaled by node count so spacing stays similar as a graph grows), velocity integration with damping, and collision resolution using node `radius` (or `nodeRadius` when omitted).
 - **Incremental data updates** — `simulation.setGraph(nodes, edges)` keeps the positions and velocities of nodes that are still present and returns what changed. Topology changes reheat the simulation; label, colour or data updates do not disturb the layout.
+- **Pinning nodes** — `simulation.pinNode(id, x?, y?)` holds a node where it is (or moves it to finite `x` / `y` first) and freezes it: pinned nodes skip forces, integration and collision displacement, while free nodes still collide against them. `simulation.unpinNode(id)` releases a node and `simulation.isPinned(id)` checks it. Pins survive `setGraph` for nodes that remain and are dropped for removed nodes.
 - **Adjustable while running** — pass `config` overrides such as `{ linkDistance: 120, gravity: 0.01 }`, or call `setConfig()`, `setSize()` and `reheat()` later.
 
 Default forces: `repulsion 300`, `linkDistance 100`, `linkStrength 0.08`, `gravity 0.006`, `damping 0.85`, `nodeRadius 6`, `collisionPadding 8`, `alphaDecay 0.0228`, `alphaMin 0.001`, `seed 1`. With defaults, the layout cools in 300 ticks (about 5 seconds at 60 fps). `nodeRadius` matches the small default dot size of `<NetworkGraph />`.
@@ -159,9 +191,10 @@ Default forces: `repulsion 300`, `linkDistance 100`, `linkStrength 0.08`, `gravi
 
 The `example/` folder is an Expo app. The canvas at the top is `<NetworkGraph />` imported from the built package, showing 24 nodes in five colour-coded clusters with 33 edges (four of them directed and labelled).
 
-- **Replay** remounts the graph and restarts the deterministic force layout from its starting spiral; **Next seed** does the same with the next of nine starting arrangements.
-- **Animate** toggles between watching the layout cool and settling it instantly.
-- **Edge labels** toggles the four edge label pills on and off.
+- **Drag, pan, pinch, tap** — drag any node to move and pin it, drag the background to pan, pinch with two fingers to zoom around them, and tap a node, an edge or empty space to see the callback readout update next to a live zoom percentage.
+- **Replay** remounts the graph: it restarts the deterministic layout from its starting spiral, resets the viewport to 100% and releases every pinned node; **Next seed** does the same with the next of nine starting arrangements.
+- **Animate** toggles between watching the layout cool and settling it instantly. With animation off, dropping a node settles its neighbours immediately instead of waiting for a replay.
+- **Edge labels** toggles the four edge label pills on and off; edge hit targets follow the toggle.
 - Below the canvas, the Milestone 2 validator lab runs `validateGraph()` on sample graphs you can tap through.
 
 ```bash
@@ -182,13 +215,13 @@ Scan the QR code with **Expo Go**, or press `a` for Android / `i` for iOS.
 
 ## How it is put together
 
-| Module                    | Responsibility                                        |
-| ------------------------- | ----------------------------------------------------- |
-| Layout (`engine/`)        | Pure TypeScript force simulation and layout maths     |
-| Renderer (`renderer/`)    | SVG edges, arrowheads, labels and native node dots    |
-| Components & hooks        | `<NetworkGraph />`, container measurement, animation  |
-| Interaction (Milestone 5) | Pan, zoom, drag and tap handling                      |
-| Public API (`index.ts`)   | Component, simulation, validation and theme exports   |
+| Module                      | Responsibility                                                     |
+| --------------------------- | ------------------------------------------------------------------ |
+| Layout (`engine/`)          | Pure TypeScript force simulation and layout maths                  |
+| Renderer (`renderer/`)      | SVG edges, arrowheads, labels and native node dots                 |
+| Interaction (`gestures/`)   | Viewport transforms, hit testing and the touch state machine       |
+| Components & hooks          | `<NetworkGraph />`, container measurement, animation               |
+| Public API (`index.ts`)     | Component, simulation, validation, theme and zoom-range exports    |
 
 The force simulation is a standalone TypeScript module with no React Native imports, so it can be tested on its own and swapped for another layout later.
 
@@ -204,7 +237,7 @@ Runtime dependencies: none of our own. `react`, `react-native` and `react-native
 - [x] **Milestone 2** — Graph data model, validation, update diffing and unit tests
 - [x] **Milestone 3** — Force simulation (repulsion, springs, gravity, damping, cooling, collision)
 - [x] **Milestone 4** — SVG rendering (`<NetworkGraph />`: dots, labels, edges, arrowheads, theme, animation)
-- [ ] **Milestone 5** — Interactions (pan, zoom, drag, tap)
+- [x] **Milestone 5** — Interactions (pan, zoom, drag, tap)
 - [ ] **Milestone 6** — Developer experience (custom nodes, events, presets)
 - [ ] **Milestone 7** — Open-source release (docs, CI, npm)
 
@@ -226,7 +259,7 @@ src/
   graph/        → data validation, normalisation and update diffing
   hooks/        → React bindings (useForceSimulation)
   renderer/     → SVG edges, geometry helpers and native node views
-  gestures/     → pan, zoom and drag handling (planned)
+  gestures/     → viewport maths, hit testing and touch handling
   types.ts      → public data types
   index.ts      → package entry point
 example/        → Expo demo app (demoGraph.ts holds the 24-node demo data)

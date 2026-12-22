@@ -1154,3 +1154,155 @@ describe('viewport and config updates', () => {
     expect(simulation.active).toBe(false);
   });
 });
+
+describe('pinning nodes', () => {
+  it('pins, moves and releases nodes without changing heat', () => {
+    const simulation = new ForceSimulation({
+      nodes: [{ id: 'a' }, { id: 'b' }],
+      edges: [],
+      width: 300,
+      height: 300,
+    });
+    const a = simulation.getNode('a')!;
+    expect(a.fixed).toBe(false);
+    expect(simulation.isPinned('a')).toBe(false);
+
+    a.vx = 5;
+    a.vy = -2;
+    a.forceX = 3;
+    a.forceY = 4;
+    expect(simulation.pinNode('a', 70, 80)).toBe(true);
+    expect(a.fixed).toBe(true);
+    expect(simulation.isPinned('a')).toBe(true);
+    expect([a.x, a.y]).toEqual([70, 80]);
+    expect([a.vx, a.vy, a.forceX, a.forceY]).toEqual([0, 0, 0, 0]);
+
+    // Optional coordinates: finite values move the node, other values keep
+    // the current coordinate.
+    expect(simulation.pinNode('a', Number.NaN, 90)).toBe(true);
+    expect([a.x, a.y]).toEqual([70, 90]);
+    expect(simulation.pinNode('a', 110)).toBe(true);
+    expect(a.x).toBe(110);
+    expect(a.y).toBe(90);
+
+    expect(simulation.pinNode('ghost', 1, 2)).toBe(false);
+    expect(simulation.isPinned('ghost')).toBe(false);
+    expect(simulation.unpinNode('ghost')).toBe(false);
+
+    settle(simulation);
+    simulation.pinNode('b', 120, 130);
+    expect(simulation.alpha).toBe(0);
+    expect(simulation.active).toBe(false);
+
+    expect(simulation.unpinNode('a')).toBe(true);
+    expect(a.fixed).toBe(false);
+    expect(simulation.isPinned('a')).toBe(false);
+    expect(simulation.getNode('b')!.fixed).toBe(true);
+  });
+
+  it('holds pinned nodes still through forces and collisions while neighbours settle', () => {
+    const simulation = new ForceSimulation({
+      nodes: [
+        { id: 'a', x: 30, y: 60 },
+        { id: 'b', x: 80, y: 60 },
+        { id: 'c', x: 130, y: 60 },
+      ],
+      edges: [
+        { id: 'e1', source: 'a', target: 'b' },
+        { id: 'e2', source: 'b', target: 'c' },
+      ],
+      width: 300,
+      height: 300,
+    });
+    const a = simulation.getNode('a')!;
+    const b = simulation.getNode('b')!;
+    const c = simulation.getNode('c')!;
+    expect(simulation.pinNode('a', 20, 30)).toBe(true);
+
+    // Put b right on top of the pinned node so collision resolution has to
+    // push it away without moving a.
+    b.x = 20;
+    b.y = 30;
+    settle(simulation);
+
+    expect([a.x, a.y]).toEqual([20, 30]);
+    expect(b.x !== 20 || b.y !== 30).toBe(true);
+    expect(c.x !== 130 || c.y !== 60).toBe(true);
+    expect(
+      Math.hypot(b.x - a.x, b.y - a.y),
+    ).toBeGreaterThanOrEqual(
+      a.radius + b.radius + simulation.config.collisionPadding - 1e-6,
+    );
+    expectNoOverlaps(simulation);
+  });
+
+  it('resumes motion after unpinNode and reheat', () => {
+    const simulation = new ForceSimulation({
+      nodes: [{ id: 'a', x: 200, y: 200 }],
+      edges: [],
+      width: 300,
+      height: 300,
+    });
+    const a = simulation.getNode('a')!;
+    simulation.pinNode('a', 30, 40);
+    settle(simulation);
+    expect([a.x, a.y]).toEqual([30, 40]);
+
+    simulation.unpinNode('a');
+    expect(simulation.active).toBe(false);
+    simulation.reheat();
+    expect(simulation.active).toBe(true);
+    settle(simulation);
+
+    // Gravity pulls the freed node toward the viewport centre.
+    expect(a.x).toBeGreaterThan(30);
+    expect(a.y).toBeGreaterThan(40);
+    expect(Math.hypot(a.x - 150, a.y - 150)).toBeLessThan(
+      Math.hypot(30 - 150, 40 - 150),
+    );
+  });
+
+  it('keeps pins for surviving nodes across setGraph and never pins new ones', () => {
+    const simulation = new ForceSimulation({
+      nodes: [{ id: 'a' }, { id: 'b' }],
+      edges: [{ id: 'e1', source: 'a', target: 'b' }],
+      width: 300,
+      height: 300,
+    });
+    const a = simulation.getNode('a')!;
+    simulation.pinNode('a', 25, 35);
+
+    simulation.setGraph(
+      [
+        { id: 'a', label: 'A' },
+        { id: 'b' },
+        { id: 'c' },
+      ],
+      [{ id: 'e2', source: 'a', target: 'c' }],
+    );
+    expect(simulation.getNode('a')).toBe(a);
+    expect(simulation.isPinned('a')).toBe(true);
+    expect([a.x, a.y]).toEqual([25, 35]);
+    expect(simulation.isPinned('b')).toBe(false);
+    expect(simulation.isPinned('c')).toBe(false);
+
+    // Removing the node drops its pin; re-adding it creates a fresh free node.
+    simulation.setGraph([{ id: 'b' }, { id: 'c' }], []);
+    expect(simulation.isPinned('a')).toBe(false);
+    simulation.setGraph(
+      [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+      [],
+    );
+    expect(simulation.isPinned('a')).toBe(false);
+    expect(simulation.getNode('a')!.fixed).toBe(false);
+
+    // Reconfiguring forces keeps pins intact.
+    simulation.pinNode('b', 40, 50);
+    simulation.setConfig({ nodeRadius: 9 });
+    expect(simulation.isPinned('b')).toBe(true);
+    expect([simulation.getNode('b')!.x, simulation.getNode('b')!.y]).toEqual([
+      40, 50,
+    ]);
+    expect(simulation.getNode('b')!.radius).toBe(9);
+  });
+});

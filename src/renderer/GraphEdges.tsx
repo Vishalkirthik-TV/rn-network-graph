@@ -1,9 +1,13 @@
 import { Fragment } from 'react';
 import { Line, Path, Rect, Text as SvgText } from 'react-native-svg';
+import { projectNode } from '../gestures/viewport';
+import type { GraphViewport } from '../gestures/viewport';
 import type { SimulationEdge } from '../engine/types';
 import {
   computeEdgeGeometry,
   computeEdgeLabelLayout,
+  DEFAULT_ARROW_GAP,
+  DEFAULT_ARROW_SIZE,
   edgeArrowPath,
 } from './geometry';
 import type { NetworkGraphTheme } from './theme';
@@ -12,6 +16,8 @@ export interface GraphEdgesProps {
   edges: readonly SimulationEdge[];
   theme: Readonly<NetworkGraphTheme>;
   showLabels: boolean;
+  /** Pan/zoom transform applied to graph coordinates. */
+  viewport: GraphViewport;
 }
 
 function resolveEdgeColor(value: unknown, fallback: string): string {
@@ -20,15 +26,33 @@ function resolveEdgeColor(value: unknown, fallback: string): string {
 
 /**
  * Renders edges inside an `<Svg>`: thin lines, arrowheads for directed edges
- * and optional label pills at edge midpoints.
+ * and optional label pills at edge midpoints. Geometry is computed in screen
+ * space through the current viewport so lines, arrowheads and labels scale
+ * together with the nodes.
  */
-export function GraphEdges({ edges, theme, showLabels }: GraphEdgesProps) {
+export function GraphEdges({
+  edges,
+  theme,
+  showLabels,
+  viewport,
+}: GraphEdgesProps) {
+  const scale =
+    Number.isFinite(viewport.scale) && viewport.scale > 0
+      ? viewport.scale
+      : 1;
+
   return (
     <>
       {edges.map(({ id, edge, source, target }) => {
-        const geometry = computeEdgeGeometry(source, target, {
-          directed: Boolean(edge.directed),
-        });
+        const geometry = computeEdgeGeometry(
+          projectNode(source, viewport),
+          projectNode(target, viewport),
+          {
+            directed: Boolean(edge.directed),
+            arrowSize: DEFAULT_ARROW_SIZE * scale,
+            arrowGap: DEFAULT_ARROW_GAP * scale,
+          },
+        );
         if (geometry === null) {
           return null;
         }
@@ -40,7 +64,11 @@ export function GraphEdges({ edges, theme, showLabels }: GraphEdgesProps) {
             : null;
         const labelLayout =
           label !== null
-            ? computeEdgeLabelLayout(label, geometry, theme.edgeLabelFontSize)
+            ? computeEdgeLabelLayout(
+                label,
+                geometry,
+                theme.edgeLabelFontSize * scale,
+              )
             : null;
 
         return (
@@ -52,7 +80,7 @@ export function GraphEdges({ edges, theme, showLabels }: GraphEdgesProps) {
               y2={geometry.y2}
               stroke={stroke}
               strokeOpacity={theme.edgeOpacity}
-              strokeWidth={theme.edgeWidth}
+              strokeWidth={theme.edgeWidth * scale}
               strokeLinecap="round"
             />
             {geometry.arrow !== null ? (
@@ -69,7 +97,7 @@ export function GraphEdges({ edges, theme, showLabels }: GraphEdgesProps) {
                   y={labelLayout.y}
                   width={labelLayout.width}
                   height={labelLayout.height}
-                  rx={4}
+                  rx={4 * scale}
                   fill={theme.background}
                   fillOpacity={0.82}
                 />

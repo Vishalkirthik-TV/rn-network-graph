@@ -28,15 +28,29 @@ export interface UseForceSimulationOptions {
   animate?: boolean;
 }
 
+export interface ForceSimulationController {
+  /** The live simulation owned by the component. */
+  simulation: ForceSimulation;
+  /**
+   * Re-renders with the simulation's current positions. When `reheatTo` is
+   * provided and above the current heat, the simulation is reheated to that
+   * level first. An active simulation then animates until it settles, or
+   * settles synchronously when `animate` is false.
+   */
+  advance: (reheatTo?: number) => void;
+}
+
 /**
  * Owns a {@link ForceSimulation} for the lifetime of a component, keeps it in
  * sync with props and drives its animation loop.
  *
- * Returns the live simulation; the hook re-renders the component whenever the
- * simulation ticks or props change it. The simulation instance is stable for
- * the lifetime of the component, so existing nodes keep their positions when
- * data updates. Changing `config.seed` reheats without resetting positions —
- * remount the component (change its `key`) for a fresh seeded starting layout.
+ * Returns the live simulation plus an `advance` function for imperative
+ * updates (for example moving a dragged node). The hook re-renders the
+ * component whenever the simulation ticks or props change it. The simulation
+ * instance is stable for the lifetime of the component, so existing nodes keep
+ * their positions when data updates. Changing `config.seed` reheats without
+ * resetting positions — remount the component (change its `key`) for a fresh
+ * seeded starting layout.
  */
 export function useForceSimulation({
   nodes,
@@ -45,7 +59,7 @@ export function useForceSimulation({
   height,
   config,
   animate = true,
-}: UseForceSimulationOptions): ForceSimulation {
+}: UseForceSimulationOptions): ForceSimulationController {
   const [, forceRender] = useReducer((count: number) => count + 1, 0);
   const simulationRef = useRef<ForceSimulation | null>(null);
 
@@ -61,6 +75,7 @@ export function useForceSimulation({
 
   const simulation = simulationRef.current;
   const frameRef = useRef<number | null>(null);
+  const animateRef = useRef(animate);
 
   const cancelFrame = useCallback(() => {
     if (frameRef.current !== null) {
@@ -86,7 +101,34 @@ export function useForceSimulation({
     frameRef.current = requestAnimationFrame(step);
   }, [simulation]);
 
+  const advance = useCallback(
+    (reheatTo?: number) => {
+      if (
+        typeof reheatTo === 'number' &&
+        Number.isFinite(reheatTo) &&
+        reheatTo > simulation.alpha
+      ) {
+        simulation.reheat(reheatTo);
+      }
+
+      if (animateRef.current) {
+        if (simulation.active) {
+          scheduleFrame();
+        }
+      } else {
+        cancelFrame();
+        while (simulation.active) {
+          simulation.tick(64);
+        }
+      }
+
+      forceRender();
+    },
+    [simulation, scheduleFrame, cancelFrame],
+  );
+
   useLayoutEffect(() => {
+    animateRef.current = animate;
     simulation.setGraph(nodes, edges);
     simulation.setConfig(config);
     simulation.setSize(width, height);
@@ -120,5 +162,5 @@ export function useForceSimulation({
 
   useEffect(() => cancelFrame, [cancelFrame]);
 
-  return simulation;
+  return { simulation, advance };
 }

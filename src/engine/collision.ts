@@ -14,6 +14,10 @@ export const DEFAULT_COLLISION_ITERATIONS = 8;
  * Running a few passes lets dense clusters relax without becoming unstable.
  * Nodes with no distance between them are separated along a deterministic
  * direction derived from their indices, so results never depend on chance.
+ *
+ * Pinned nodes (`node.fixed === true`) never move: when a pinned node overlaps
+ * a free one, the free node takes the whole correction. Two pinned nodes are
+ * left alone even if they overlap.
  */
 export function resolveCollisions(
   nodes: readonly SimulationNode[],
@@ -35,6 +39,9 @@ export function resolveCollisions(
       const a = nodes[i]!;
       for (let j = i + 1; j < count; j += 1) {
         const b = nodes[j]!;
+        if (a.fixed && b.fixed) {
+          continue;
+        }
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const minDistance = a.radius + b.radius + gap;
@@ -59,11 +66,20 @@ export function resolveCollisions(
           ny = dy / distance;
         }
 
-        const push = (minDistance - distance) / 2;
-        a.x -= nx * push;
-        a.y -= ny * push;
-        b.x += nx * push;
-        b.y += ny * push;
+        const overlap = minDistance - distance;
+        if (a.fixed) {
+          b.x += nx * overlap;
+          b.y += ny * overlap;
+        } else if (b.fixed) {
+          a.x -= nx * overlap;
+          a.y -= ny * overlap;
+        } else {
+          const push = overlap / 2;
+          a.x -= nx * push;
+          a.y -= ny * push;
+          b.x += nx * push;
+          b.y += ny * push;
+        }
         moved = true;
       }
     }

@@ -8,6 +8,8 @@ export type {
   SimulationNode,
   SimulationOptions,
 } from './engine/types';
+export { DEFAULT_MAX_ZOOM, DEFAULT_MIN_ZOOM } from './gestures/viewport';
+export type { GraphViewport } from './gestures/viewport';
 export { validateGraph } from './graph/validate';
 export type {
   GraphChanges,

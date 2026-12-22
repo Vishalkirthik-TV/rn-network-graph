@@ -16,13 +16,17 @@ import type { GraphEdge, GraphNode } from 'rn-network-graph';
 import { DEMO_EDGES, DEMO_NODES } from './demoGraph';
 
 /**
- * Milestone 4 preview.
+ * Milestone 5 preview.
  *
  * The canvas in the header is a `<NetworkGraph />` imported from the built
  * `rn-network-graph` package. Edges and arrowheads are drawn as SVG inside one
  * `react-native-svg` `<Svg>`; every node is a small native view dot with its
  * label beside it. The layout animates from the deterministic golden-angle
  * spiral until the force simulation cools.
+ *
+ * The whole canvas is interactive: drag the background to pan, pinch to zoom,
+ * drag nodes to move and pin them, and tap nodes, edges or background to see
+ * the callbacks fire in the status readout below.
  *
  * The validator lab below imports `validateGraph()` from the same package and
  * checks sample graphs on tap.
@@ -99,15 +103,28 @@ export default function App() {
   const validation = validateGraph(activeSample.nodes, activeSample.edges);
 
   // Remounting the component with a new `key` starts a fresh simulation from
-  // the seeded starting positions — that is what Replay and Next seed do.
+  // the seeded starting positions and resets the viewport and any pinned
+  // nodes — that is what Replay and Next seed do.
   const [seed, setSeed] = useState(MIN_SEED);
   const [runId, setRunId] = useState(0);
   const [animate, setAnimate] = useState(true);
   const [showEdgeLabels, setShowEdgeLabels] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [lastTap, setLastTap] = useState<string | null>(null);
 
   const nextSeed = seed >= MAX_SEED ? MIN_SEED : seed + 1;
 
-  const replay = () => setRunId((value) => value + 1);
+  const replay = () => {
+    setRunId((value) => value + 1);
+    setZoom(1);
+    setLastTap(null);
+  };
+
+  const switchSeed = () => {
+    setSeed(nextSeed);
+    setZoom(1);
+    setLastTap(null);
+  };
 
   const toggleAnimate = () => {
     if (!animate) {
@@ -130,7 +147,7 @@ export default function App() {
             <View style={styles.eyebrow}>
               <View style={styles.eyebrowDot} />
               <Text style={styles.eyebrowText}>
-                MILESTONE 4 · SVG RENDERING
+                MILESTONE 5 · INTERACTIONS
               </Text>
             </View>
             <View style={styles.countPill}>
@@ -155,6 +172,16 @@ export default function App() {
           config={{ seed, gravity: 0.01 }}
           animate={animate}
           showEdgeLabels={showEdgeLabels}
+          onNodePress={(node) =>
+            setLastTap(`node · ${node.label ?? node.id}`)
+          }
+          onEdgePress={(edge) =>
+            setLastTap(
+              `edge · ${edge.id}${edge.label ? ` “${edge.label}”` : ''}`,
+            )
+          }
+          onBackgroundPress={() => setLastTap('background')}
+          onViewportChange={(next) => setZoom(next.scale)}
           style={styles.canvas}
           testID="demo-graph"
         />
@@ -162,19 +189,19 @@ export default function App() {
         <View style={[styles.controls, { width: canvasWidth }]}>
           <View style={styles.statusBlock}>
             <Text style={styles.statusEyebrow}>
-              FORCE LAYOUT · SEED {seed}
+              ZOOM {Math.round(zoom * 100)}% · SEED {seed}
             </Text>
             <Text style={styles.statusText}>
-              {animate
-                ? 'Replay restarts the layout from its starting spiral'
-                : 'Animation off — layouts render already settled'}
+              {lastTap === null
+                ? 'Drag a node, pan the canvas or pinch to zoom'
+                : `Tapped ${lastTap}`}
             </Text>
           </View>
           <View style={styles.controlButtons}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Switch to seed ${nextSeed}`}
-              onPress={() => setSeed(nextSeed)}
+              onPress={switchSeed}
               style={({ pressed }) => [
                 styles.controlButton,
                 pressed && styles.controlButtonPressed,
@@ -265,14 +292,17 @@ export default function App() {
             <Text style={styles.code}>rn-network-graph</Text>. Edges and
             arrowheads are SVG inside one{' '}
             <Text style={styles.code}>react-native-svg</Text> canvas; each node
-            is a small native dot with its label beside it. Press Replay to
-            restart the deterministic force layout from its starting spiral and
-            watch it cool.
+            is a small native dot with its label beside it. Drag the background
+            to pan, pinch with two fingers to zoom, drag any node to move and
+            pin it, and tap a node, an edge or empty space — the readout above
+            shows which callback fired. Replay and Next seed remount the graph,
+            which also resets the zoom and releases every pinned node.
           </Text>
           <View style={styles.chips}>
-            <Text style={styles.chip}>SVG edges</Text>
-            <Text style={styles.chip}>Native dots</Text>
-            <Text style={styles.chip}>Force-directed</Text>
+            <Text style={styles.chip}>Pan &amp; pinch zoom</Text>
+            <Text style={styles.chip}>Draggable nodes</Text>
+            <Text style={styles.chip}>Tap callbacks</Text>
+            <Text style={styles.chip}>Same look at every zoom</Text>
             <Text style={styles.chip}>No WebView</Text>
           </View>
         </View>

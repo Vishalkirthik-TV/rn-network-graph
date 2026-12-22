@@ -3,6 +3,8 @@ import { StyleSheet, View } from 'react-native';
 import type { LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
 import Svg from 'react-native-svg';
 import type { ForceConfig } from '../engine/types';
+import { useGraphGestures } from '../gestures/useGraphGestures';
+import type { GraphViewport } from '../gestures/viewport';
 import { useForceSimulation } from '../hooks/useForceSimulation';
 import { GraphEdges } from '../renderer/GraphEdges';
 import { GraphNodes } from '../renderer/GraphNodes';
@@ -40,11 +42,38 @@ export interface NetworkGraphProps {
   showLabels?: boolean;
   /** Show labels on edges that define one (default `true`). */
   showEdgeLabels?: boolean;
+  /**
+   * Called when a node is tapped without dragging. Receives the validated
+   * node, including its `data`.
+   */
+  onNodePress?: (node: GraphNode) => void;
+  /** Called when an edge is tapped. Receives the validated edge. */
+  onEdgePress?: (edge: GraphEdge) => void;
+  /** Called when the canvas background is tapped. */
+  onBackgroundPress?: () => void;
+  /** Called whenever panning or pinching changes the viewport. */
+  onViewportChange?: (viewport: GraphViewport) => void;
+  /**
+   * Minimum zoom scale for pinch zoom (default `0.5`). Invalid values fall
+   * back to the default; if `minZoom` exceeds `maxZoom` they are swapped.
+   */
+  minZoom?: number;
+  /** Maximum zoom scale for pinch zoom (default `2.5`). */
+  maxZoom?: number;
+  /** Allow panning the canvas with one finger on the background (default `true`). */
+  panEnabled?: boolean;
+  /** Allow pinch-to-zoom (default `true`). */
+  zoomEnabled?: boolean;
+  /** Allow dragging nodes to move and pin them (default `true`). */
+  dragEnabled?: boolean;
   /** Optional overrides for the built-in dark theme. */
   theme?: Partial<NetworkGraphTheme>;
   /** Style applied to the outer container, e.g. border radius or flex sizing. */
   style?: StyleProp<ViewStyle>;
-  /** Test identifier for the container; node dots use `${testID}-node-${id}`. */
+  /**
+   * Test identifier for the container. Node dots use
+   * `${testID}-node-${id}` and the touch surface uses `${testID}-surface`.
+   */
   testID?: string;
 }
 
@@ -62,6 +91,15 @@ interface GraphCanvasProps {
   animate: boolean;
   showLabels: boolean;
   showEdgeLabels: boolean;
+  onNodePress?: (node: GraphNode) => void;
+  onEdgePress?: (edge: GraphEdge) => void;
+  onBackgroundPress?: () => void;
+  onViewportChange?: (viewport: GraphViewport) => void;
+  minZoom?: number;
+  maxZoom?: number;
+  panEnabled: boolean;
+  zoomEnabled: boolean;
+  dragEnabled: boolean;
   theme: Readonly<NetworkGraphTheme>;
   testID?: string;
 }
@@ -89,10 +127,19 @@ function NetworkGraphCanvas({
   animate,
   showLabels,
   showEdgeLabels,
+  onNodePress,
+  onEdgePress,
+  onBackgroundPress,
+  onViewportChange,
+  minZoom,
+  maxZoom,
+  panEnabled,
+  zoomEnabled,
+  dragEnabled,
   theme,
   testID,
 }: GraphCanvasProps) {
-  const simulation = useForceSimulation({
+  const { simulation, advance } = useForceSimulation({
     nodes,
     edges,
     width,
@@ -100,6 +147,31 @@ function NetworkGraphCanvas({
     config,
     animate,
   });
+
+  const { viewport, handlers } = useGraphGestures({
+    simulation,
+    theme,
+    showEdgeLabels,
+    animate,
+    panEnabled,
+    zoomEnabled,
+    dragEnabled,
+    minZoom,
+    maxZoom,
+    onNodePress,
+    onEdgePress,
+    onBackgroundPress,
+    onViewportChange,
+    advance,
+  });
+
+  const interactive =
+    panEnabled ||
+    zoomEnabled ||
+    dragEnabled ||
+    onNodePress !== undefined ||
+    onEdgePress !== undefined ||
+    onBackgroundPress !== undefined;
 
   return (
     <>
@@ -113,6 +185,7 @@ function NetworkGraphCanvas({
           edges={simulation.edges}
           theme={theme}
           showLabels={showEdgeLabels}
+          viewport={viewport}
         />
       </Svg>
       <GraphNodes
@@ -120,8 +193,19 @@ function NetworkGraphCanvas({
         theme={theme}
         showLabels={showLabels}
         width={width}
+        viewport={viewport}
+        onNodePress={onNodePress}
         testID={testID}
       />
+      {interactive ? (
+        <View
+          testID={testID ? `${testID}-surface` : undefined}
+          style={StyleSheet.absoluteFill}
+          accessible={false}
+          importantForAccessibility="no"
+          {...handlers}
+        />
+      ) : null}
     </>
   );
 }
@@ -133,12 +217,17 @@ function NetworkGraphCanvas({
  * until it settles. Same `nodes`, `edges`, size and `config` always produce the
  * same layout. Invalid nodes and edges are skipped automatically.
  *
+ * Touch interactions are built in: drag the background to pan, pinch to zoom,
+ * drag nodes to move and pin them, and tap nodes or edges to receive
+ * `onNodePress` / `onEdgePress` / `onBackgroundPress` callbacks.
+ *
  * ```tsx
  * <NetworkGraph
  *   nodes={nodes}
  *   edges={edges}
  *   width={350}
  *   height={470}
+ *   onNodePress={(node) => console.log('pressed', node.id)}
  * />
  * ```
  */
@@ -151,6 +240,15 @@ export function NetworkGraph({
   animate = true,
   showLabels = true,
   showEdgeLabels = true,
+  onNodePress,
+  onEdgePress,
+  onBackgroundPress,
+  onViewportChange,
+  minZoom,
+  maxZoom,
+  panEnabled = true,
+  zoomEnabled = true,
+  dragEnabled = true,
   theme,
   style,
   testID,
@@ -209,6 +307,15 @@ export function NetworkGraph({
           animate={animate}
           showLabels={showLabels}
           showEdgeLabels={showEdgeLabels}
+          onNodePress={onNodePress}
+          onEdgePress={onEdgePress}
+          onBackgroundPress={onBackgroundPress}
+          onViewportChange={onViewportChange}
+          minZoom={minZoom}
+          maxZoom={maxZoom}
+          panEnabled={panEnabled}
+          zoomEnabled={zoomEnabled}
+          dragEnabled={dragEnabled}
           theme={resolvedTheme}
           testID={testID}
         />

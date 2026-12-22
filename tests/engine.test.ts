@@ -28,6 +28,7 @@ function makeNode(
     forceX: 0,
     forceY: 0,
     radius,
+    fixed: false,
     graphNode: { id },
   };
 }
@@ -389,5 +390,38 @@ describe('collision resolution', () => {
     resolveCollisions([single], 2);
     expect([single.x, single.y]).toEqual([1, 2]);
     expect([a.x, b.x]).toEqual([0, 5]);
+  });
+
+  it('keeps a pinned node in place and moves the free node by the full overlap', () => {
+    const pinnedFirst = makeNode('a', 0, 0, 10);
+    pinnedFirst.fixed = true;
+    const free = makeNode('b', 15, 0, 10);
+    resolveCollisions([pinnedFirst, free], 4);
+    expect([pinnedFirst.x, pinnedFirst.y]).toEqual([0, 0]);
+    expect(free.x).toBeCloseTo(24, 12);
+    expect(free.y).toBe(0);
+
+    const freeSecond = makeNode('a', 0, 0, 10);
+    const pinnedSecond = makeNode('b', 15, 0, 10);
+    pinnedSecond.fixed = true;
+    resolveCollisions([freeSecond, pinnedSecond], 4);
+    expect(freeSecond.x).toBeCloseTo(-9, 12);
+    expect([pinnedSecond.x, pinnedSecond.y]).toEqual([15, 0]);
+  });
+
+  it('leaves two pinned nodes alone and separates coincident pinned/free pairs fully', () => {
+    const pinnedA = makeNode('a', 5, 5, 10);
+    const pinnedB = makeNode('b', 8, 5, 10);
+    pinnedA.fixed = true;
+    pinnedB.fixed = true;
+    resolveCollisions([pinnedA, pinnedB], 4, 64);
+    expect([pinnedA.x, pinnedA.y, pinnedB.x, pinnedB.y]).toEqual([5, 5, 8, 5]);
+
+    const anchor = makeNode('a', 10, 10, 5);
+    anchor.fixed = true;
+    const free = makeNode('b', 10, 10, 5);
+    resolveCollisions([anchor, free], 2, 64);
+    expect([anchor.x, anchor.y]).toEqual([10, 10]);
+    expect(Math.hypot(free.x - anchor.x, free.y - anchor.y)).toBeCloseTo(12, 10);
   });
 });

@@ -45,6 +45,14 @@ describe('package entry point', () => {
     });
   });
 
+  it('exposes the interaction defaults alongside the component', () => {
+    expect(publicApi.DEFAULT_MIN_ZOOM).toBe(0.5);
+    expect(publicApi.DEFAULT_MAX_ZOOM).toBe(2.5);
+
+    const viewport: publicApi.GraphViewport = { x: 12, y: -8, scale: 1.5 };
+    expect(viewport.scale).toBe(1.5);
+  });
+
   it('accepts the documented node and edge shapes', () => {
     const nodes: GraphNode[] = [
       { id: 'a', label: 'Node A', x: 100, y: 80, radius: 24, color: '#5eead4' },

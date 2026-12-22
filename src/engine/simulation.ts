@@ -108,6 +108,7 @@ function createRuntimeNode(
     forceX: 0,
     forceY: 0,
     radius: resolveRadius(graphNode.radius, config.nodeRadius),
+    fixed: false,
     graphNode,
   };
 }
@@ -126,7 +127,9 @@ function createRuntimeNode(
  * - spring forces along edges toward `linkDistance`,
  * - gravity toward the centre of the viewport,
  * - velocity integration with `damping`,
- * - positional collision resolution using node radii (or `nodeRadius`).
+ * - positional collision resolution using node radii (or `nodeRadius`),
+ * - pinned nodes (see {@link pinNode}) stay where they are while still
+ *   exerting forces on their neighbours.
  *
  * `alpha` is the remaining heat. It starts at `1`, scales every force, and
  * cools by `alphaDecay` each tick until it drops below `alphaMin`, at which
@@ -217,6 +220,59 @@ export class ForceSimulation {
   /** Finds the runtime node with the given id, if it is in the graph. */
   getNode(id: string): SimulationNode | undefined {
     return this._nodes.find((node) => node.id === id);
+  }
+
+  /**
+   * Pins a node in place. Pinned nodes keep their position through forces,
+   * integration and collision resolution, while still pushing and pulling
+   * their neighbours like any other node.
+   *
+   * The optional `x` / `y` move the node before pinning; non-finite values
+   * keep the current coordinate. Pinning zeroes the node's velocity and leaves
+   * heat unchanged — call {@link reheat} if the surrounding layout should
+   * relax around the pinned node. Returns `true` when the node exists.
+   */
+  pinNode(id: string, x?: number, y?: number): boolean {
+    const node = this.getNode(id);
+    if (node === undefined) {
+      return false;
+    }
+
+    if (typeof x === 'number' && Number.isFinite(x)) {
+      node.x = x;
+    }
+    if (typeof y === 'number' && Number.isFinite(y)) {
+      node.y = y;
+    }
+    node.fixed = true;
+    node.vx = 0;
+    node.vy = 0;
+    node.forceX = 0;
+    node.forceY = 0;
+    return true;
+  }
+
+  /**
+   * Releases a pinned node so the simulation can move it again. Its velocity
+   * is zeroed and heat is left unchanged — call {@link reheat} to let the
+   * layout pick it up from its pinned position. Returns `true` when the node
+   * exists.
+   */
+  unpinNode(id: string): boolean {
+    const node = this.getNode(id);
+    if (node === undefined) {
+      return false;
+    }
+
+    node.fixed = false;
+    node.vx = 0;
+    node.vy = 0;
+    return true;
+  }
+
+  /** `true` when a node with this id exists and is currently pinned. */
+  isPinned(id: string): boolean {
+    return this.getNode(id)?.fixed === true;
   }
 
   /**
@@ -313,11 +369,12 @@ export class ForceSimulation {
   /**
    * Replaces the graph data and returns what changed.
    *
-   * Nodes that are still present keep their runtime object, position and
-   * velocity, and their radius and `graphNode` reference are refreshed.
-   * Added nodes start from their explicit `x` / `y` when finite, otherwise
-   * from a deterministic position in the viewport. Removed nodes are dropped,
-   * and edges are re-resolved against the new node list.
+   * Nodes that are still present keep their runtime object, position,
+   * velocity and pinned state, and their radius and `graphNode` reference are
+   * refreshed. Added nodes start from their explicit `x` / `y` when finite,
+   * otherwise from a deterministic position in the viewport; they are never
+   * pinned. Removed nodes are dropped, and edges are re-resolved against the
+   * new node list.
    *
    * A structural change (see {@link GraphChanges.structureChanged}) reheats a
    * non-empty simulation to `alpha = 1`. Non-structural updates leave the heat
@@ -398,6 +455,11 @@ export class ForceSimulation {
     );
 
     for (const node of nodes) {
+      if (node.fixed) {
+        node.vx = 0;
+        node.vy = 0;
+        continue;
+      }
       node.vx = (node.vx + node.forceX) * damping;
       node.vy = (node.vy + node.forceY) * damping;
       node.x += node.vx;

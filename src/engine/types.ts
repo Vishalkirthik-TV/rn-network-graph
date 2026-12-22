@@ -55,6 +55,12 @@ export interface SimulationNode {
   forceY: number;
   /** Collision radius: the input node's `radius` or the configured fallback. */
   radius: number;
+  /**
+   * When true the node is pinned: forces, integration and collision resolution
+   * leave its `x` / `y` untouched. Pin and release nodes with
+   * `ForceSimulation.pinNode()` / `unpinNode()`.
+   */
+  fixed: boolean;
   /** The latest validated input node this runtime node represents. */
   graphNode: GraphNode;
 }
