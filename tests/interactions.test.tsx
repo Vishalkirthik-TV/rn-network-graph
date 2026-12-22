@@ -661,6 +661,105 @@ describe('NetworkGraph pan and zoom', () => {
     expect(pendingFrames()).toBe(0);
   });
 
+  it('moves nodes with one layer transform in transform viewport mode', () => {
+    const onViewportChange = jest.fn();
+    const renderer = renderGraph({
+      nodes: graphNodes,
+      edges: graphEdges,
+      width: 300,
+      height: 400,
+      animate: false,
+      viewportMode: 'transform',
+      onViewportChange,
+      testID: 'tf',
+    });
+    const beforeA = dotInfo(renderer, 'tf', 'a');
+    const beforeLine = edgeLines(renderer)[0]!;
+    const layerStyle = () =>
+      flattenStyle(
+        byType(asJson(renderer), 'View').find(
+          (node) => node.props.testID === 'tf-node-layer',
+        )!.props.style,
+      );
+    const layerTransform = () => layerStyle().transform as Array<
+      Record<string, number>
+    >;
+
+    expect(layerTransform()).toEqual([
+      { translateX: 0 },
+      { translateY: 0 },
+      { scale: 1 },
+    ]);
+
+    // Pan by (20, 10): the edge layer is re-projected while the node layer
+    // keeps graph coordinates and only its single transform changes.
+    grantTouch(renderer, 'tf', BACKGROUND);
+    moveTouches(
+      renderer,
+      'tf',
+      [{ id: 1, x: BACKGROUND.x + 10, y: BACKGROUND.y + 10 }],
+      { id: 1, x: BACKGROUND.x + 10, y: BACKGROUND.y + 10 },
+    );
+    moveTouches(
+      renderer,
+      'tf',
+      [{ id: 1, x: BACKGROUND.x + 30, y: BACKGROUND.y + 20 }],
+      { id: 1, x: BACKGROUND.x + 30, y: BACKGROUND.y + 20 },
+    );
+    flushFrame();
+    expect(onViewportChange).toHaveBeenLastCalledWith({
+      x: 20,
+      y: 10,
+      scale: 1,
+    });
+    expect(layerTransform()).toEqual([
+      { translateX: 20 },
+      { translateY: 10 },
+      { scale: 1 },
+    ]);
+    const afterA = dotInfo(renderer, 'tf', 'a');
+    expect(afterA.x).toBeCloseTo(beforeA.x, 6);
+    expect(afterA.y).toBeCloseTo(beforeA.y, 6);
+    expect(afterA.width).toBe(beforeA.width);
+    const afterLine = edgeLines(renderer)[0]!;
+    expect(afterLine.x1).toBeCloseTo(beforeLine.x1 + 20, 6);
+    expect(afterLine.y1).toBeCloseTo(beforeLine.y1 + 10, 6);
+    releaseTouch(renderer, 'tf', {
+      id: 1,
+      x: BACKGROUND.x + 30,
+      y: BACKGROUND.y + 20,
+    });
+
+    // Pinch to 2x around the canvas centre: with the centre-origin
+    // compensation the translation stays at zero and only the scale changes.
+    const p1: TouchPoint = { id: 1, x: 100, y: 200 };
+    const p2: TouchPoint = { id: 2, x: 200, y: 200 };
+    grantTouch(renderer, 'tf', p1);
+    startTouch(renderer, 'tf', [p1, p2], p2);
+    moveTouches(
+      renderer,
+      'tf',
+      [
+        { id: 1, x: 50, y: 200 },
+        { id: 2, x: 250, y: 200 },
+      ],
+      { id: 2, x: 250, y: 200 },
+    );
+    flushFrame();
+    expect(onViewportChange).toHaveBeenLastCalledWith({
+      x: -110,
+      y: -180,
+      scale: 2,
+    });
+    expect(layerTransform()).toEqual([
+      { translateX: 40 },
+      { translateY: 20 },
+      { scale: 2 },
+    ]);
+    const zoomedB = dotInfo(renderer, 'tf', 'b');
+    expect(zoomedB.width).toBe(12);
+  });
+
   it('flushes a pending viewport immediately when the gesture ends', () => {
     const onViewportChange = jest.fn();
     const renderer = renderGraph({

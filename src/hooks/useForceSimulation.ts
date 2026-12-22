@@ -34,6 +34,13 @@ export interface ForceSimulationController {
   /** The live simulation owned by the component. */
   simulation: ForceSimulation;
   /**
+   * Increments every time the component re-renders because of the simulation
+   * (a tick, a settled advance or a graph/config change). Stays constant while
+   * only the viewport moves, so renderers can memoise on it and skip work
+   * during pan/zoom gestures.
+   */
+  version: number;
+  /**
    * Re-renders with the simulation's current positions. When `reheatTo` is
    * provided and above the current heat, the simulation is reheated to that
    * level first. An active simulation then animates until it settles, or
@@ -63,7 +70,7 @@ export function useForceSimulation({
   config,
   animate = true,
 }: UseForceSimulationOptions): ForceSimulationController {
-  const [, forceRender] = useReducer((count: number) => count + 1, 0);
+  const [version, forceRender] = useReducer((count: number) => count + 1, 0);
   const simulationRef = useRef<ForceSimulation | null>(null);
 
   if (simulationRef.current === null) {
@@ -171,5 +178,5 @@ export function useForceSimulation({
 
   useEffect(() => cancelFrame, [cancelFrame]);
 
-  return { simulation, advance };
+  return { simulation, advance, version };
 }

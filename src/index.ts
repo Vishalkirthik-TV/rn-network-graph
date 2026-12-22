@@ -1,5 +1,5 @@
 export { NetworkGraph } from './components/NetworkGraph';
-export type { NetworkGraphProps } from './components/NetworkGraph';
+export type { NetworkGraphProps, ViewportMode } from './components/NetworkGraph';
 export { DEFAULT_FORCE_CONFIG, FORCE_PRESETS } from './engine/config';
 export { ForceSimulation } from './engine/simulation';
 export type {

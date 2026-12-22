@@ -63,6 +63,7 @@ The default look is a dark Obsidian-style graph: small coloured dots, light labe
 | `onNodeDrag`     | `(node: GraphNode, position: GraphPoint) => void` | –      | Called as a dragged node moves, with its position in graph coordinates.                                                                         |
 | `onNodeDragEnd`  | `(node: GraphNode, position: GraphPoint) => void` | –      | Called when a drag ends (release, termination or a second finger), with the final position.                                                     |
 | `onViewportChange` | `(viewport: GraphViewport) => void` | –               | Called whenever panning or pinching changes the viewport (`{ x, y, scale }`).                                                                    |
+| `viewportMode`   | `'project' \| 'transform'`       | `'project'`             | How pan/zoom is applied. `'transform'` moves the node layer with one native transform so it can skip re-rendering while gesturing (experimental). |
 | `panEnabled`     | `boolean`                       | `true`                  | Allows one-finger panning on the background and two-finger panning while pinching.                                                              |
 | `zoomEnabled`    | `boolean`                       | `true`                  | Allows pinch-to-zoom.                                                                                                                           |
 | `dragEnabled`    | `boolean`                       | `true`                  | Allows dragging nodes to move and pin them.                                                                                                     |
@@ -286,6 +287,7 @@ The renderer and interaction layer are tuned so that graphs of a few hundred nod
 - **Memoised node views** — each dot and label is memoised on its projected screen position, and moving nodes only update a `transform` (no layout pass). While dragging one node, unchanged nodes skip re-rendering.
 - **Frame-coalesced interactions** — pan and pinch updates are committed at most once per animation frame, and live drag ticks render through the same frame as the gesture update. Several touch events arriving in one frame result in one render. The final position is still flushed immediately when the gesture ends.
 - **Grid collision solver** — overlap resolution uses a spatial hash grid that moves with nodes, so each pass is near-linear instead of comparing every pair. Repulsion also keeps one node's force accumulation local instead of writing to it on every pair.
+- **Optional layer transform** — with `viewportMode="transform"`, node views stay at their graph coordinates and pan/zoom is a single native transform on their container, so the node layer skips re-rendering entirely while you gesture. Edges are still re-projected each frame (they are two batched paths). The default `'project'` mode repositions every node in JavaScript each frame and keeps text re-rendered at its exact size; `'transform'` scales the whole layer, which is much cheaper for large graphs but may soften text at high zoom on some platforms.
 
 ## Roadmap
 

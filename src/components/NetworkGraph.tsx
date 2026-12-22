@@ -4,6 +4,7 @@ import type { LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
 import Svg from 'react-native-svg';
 import type { ForceConfig, ForcePresetName } from '../engine/types';
 import { useGraphGestures } from '../gestures/useGraphGestures';
+import { IDENTITY_VIEWPORT } from '../gestures/viewport';
 import type { GraphViewport } from '../gestures/viewport';
 import { useForceSimulation } from '../hooks/useForceSimulation';
 import { GraphEdges } from '../renderer/GraphEdges';
@@ -75,6 +76,13 @@ export interface NetworkGraphProps {
   /** Called whenever panning or pinching changes the viewport. */
   onViewportChange?: (viewport: GraphViewport) => void;
   /**
+   * How pan/zoom is applied. `'project'` (default) repositions every node in
+   * JavaScript each frame. `'transform'` keeps node views in graph
+   * coordinates and moves them with a single native transform, so the node
+   * layer can skip re-rendering while gesturing (experimental).
+   */
+  viewportMode?: ViewportMode;
+  /**
    * Minimum zoom scale for pinch zoom (default `0.5`). Invalid values fall
    * back to the default; if `minZoom` exceeds `maxZoom` they are swapped.
    */
@@ -106,6 +114,9 @@ interface CanvasSize {
   height: number;
 }
 
+/** How pan/zoom is applied to the graph layers. */
+export type ViewportMode = 'project' | 'transform';
+
 interface GraphCanvasProps {
   nodes: readonly GraphNode[];
   edges: readonly GraphEdge[];
@@ -125,6 +136,7 @@ interface GraphCanvasProps {
   onNodeDrag?: (node: GraphNode, position: GraphPoint) => void;
   onNodeDragEnd?: (node: GraphNode, position: GraphPoint) => void;
   onViewportChange?: (viewport: GraphViewport) => void;
+  viewportMode: ViewportMode;
   minZoom?: number;
   maxZoom?: number;
   panEnabled: boolean;
@@ -167,6 +179,7 @@ function NetworkGraphCanvas({
   onNodeDrag,
   onNodeDragEnd,
   onViewportChange,
+  viewportMode,
   minZoom,
   maxZoom,
   panEnabled,
@@ -175,7 +188,7 @@ function NetworkGraphCanvas({
   theme,
   testID,
 }: GraphCanvasProps) {
-  const { simulation, advance } = useForceSimulation({
+  const { simulation, advance, version } = useForceSimulation({
     nodes,
     edges,
     width,
@@ -215,6 +228,27 @@ function NetworkGraphCanvas({
     onBackgroundPress !== undefined ||
     onNodeLongPress !== undefined;
 
+  // In transform mode the node layer keeps graph coordinates and pan/zoom is a
+  // single native transform. React Native applies transforms around the view's
+  // centre, so the translation is compensated to keep
+  // `screen = graph * scale + viewport` exact.
+  const transformMode = viewportMode === 'transform';
+  const scale = viewport.scale;
+  const layerViewport = transformMode ? IDENTITY_VIEWPORT : viewport;
+  const layerStyle = transformMode
+    ? {
+        transform: [
+          {
+            translateX: viewport.x + (width / 2) * (scale - 1),
+          },
+          {
+            translateY: viewport.y + (height / 2) * (scale - 1),
+          },
+          { scale },
+        ],
+      }
+    : null;
+
   return (
     <>
       <Svg
@@ -230,16 +264,23 @@ function NetworkGraphCanvas({
           viewport={viewport}
         />
       </Svg>
-      <GraphNodes
-        nodes={simulation.nodes}
-        theme={theme}
-        showLabels={showLabels}
-        width={width}
-        viewport={viewport}
-        renderNode={renderNode}
-        onNodePress={onNodePress}
-        testID={testID}
-      />
+      <View
+        pointerEvents="none"
+        testID={transformMode && testID ? `${testID}-node-layer` : undefined}
+        style={[StyleSheet.absoluteFill, layerStyle]}
+      >
+        <GraphNodes
+          nodes={simulation.nodes}
+          theme={theme}
+          showLabels={showLabels}
+          width={width}
+          viewport={layerViewport}
+          version={version}
+          renderNode={renderNode}
+          onNodePress={onNodePress}
+          testID={testID}
+        />
+      </View>
       {interactive ? (
         <View
           testID={testID ? `${testID}-surface` : undefined}
@@ -293,6 +334,7 @@ export function NetworkGraph({
   onNodeDrag,
   onNodeDragEnd,
   onViewportChange,
+  viewportMode = 'project',
   minZoom,
   maxZoom,
   panEnabled = true,
@@ -366,6 +408,7 @@ export function NetworkGraph({
           onNodeDrag={onNodeDrag}
           onNodeDragEnd={onNodeDragEnd}
           onViewportChange={onViewportChange}
+          viewportMode={viewportMode}
           minZoom={minZoom}
           maxZoom={maxZoom}
           panEnabled={panEnabled}

@@ -118,6 +118,7 @@ export default function App() {
   const [showEdgeLabels, setShowEdgeLabels] = useState(false);
   const [preset, setPreset] = useState<ForcePresetName>('balanced');
   const [customNodes, setCustomNodes] = useState(false);
+  const [transformViewport, setTransformViewport] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [lastTap, setLastTap] = useState<string | null>(null);
 
@@ -205,6 +206,7 @@ export default function App() {
           config={{ seed, gravity: 0.01 }}
           animate={animate}
           showEdgeLabels={showEdgeLabels}
+          viewportMode={transformViewport ? 'transform' : 'project'}
           renderNode={customNodes ? renderNode : undefined}
           onNodePress={(node) =>
             setLastTap(`node · ${node.label ?? node.id}`)
@@ -343,6 +345,32 @@ export default function App() {
               ]}
             >
               {customNodes ? 'Custom nodes on' : 'Custom nodes off'}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: transformViewport }}
+            accessibilityLabel="Move the node layer with one native transform"
+            onPress={() => setTransformViewport((value) => !value)}
+            style={({ pressed }) => [
+              styles.toggleChip,
+              transformViewport && styles.toggleChipOn,
+              pressed && styles.controlButtonPressed,
+            ]}
+          >
+            <View
+              style={[
+                styles.toggleDot,
+                transformViewport && styles.toggleDotOn,
+              ]}
+            />
+            <Text
+              style={[
+                styles.toggleChipText,
+                transformViewport && styles.toggleChipTextOn,
+              ]}
+            >
+              {transformViewport ? 'Layer transform on' : 'Layer transform off'}
             </Text>
           </Pressable>
         </View>

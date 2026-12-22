@@ -46,6 +46,11 @@ export interface GraphNodesProps {
   width: number;
   /** Pan/zoom transform applied to graph coordinates. */
   viewport: GraphViewport;
+  /**
+   * Simulation render version. Not read while rendering; it only invalidates
+   * memoisation when the layout changes so pans and zooms can skip this layer.
+   */
+  version?: number;
   /** Optional custom renderer replacing the default dot body. */
   renderNode?: RenderNode;
   /** When provided, accessible dots offer an activate action. */
@@ -195,8 +200,13 @@ const NodeLabel = memo(function NodeLabel({
  * content from `renderNode`) plus an optional text label sitting beside it
  * (flipping side near the right edge). Positions, radii and label sizes follow
  * the viewport transform.
+ *
+ * Memoised: during pan/zoom gestures in transform viewport mode none of the
+ * props change, so the whole layer skips re-rendering. `onNodePress` is
+ * deliberately ignored by the comparator because {@link NodeVisual} reads it
+ * through a ref.
  */
-export function GraphNodes({
+function GraphNodesComponent({
   nodes,
   theme,
   showLabels,
@@ -266,6 +276,28 @@ export function GraphNodes({
     </>
   );
 }
+
+function graphNodesPropsEqual(
+  previous: GraphNodesProps,
+  next: GraphNodesProps,
+): boolean {
+  return (
+    previous.nodes === next.nodes &&
+    previous.theme === next.theme &&
+    previous.showLabels === next.showLabels &&
+    previous.width === next.width &&
+    previous.viewport === next.viewport &&
+    previous.renderNode === next.renderNode &&
+    previous.testID === next.testID &&
+    previous.version === next.version &&
+    // Ignore the callback identity (NodeVisual reads the latest through a
+    // ref) but still react when press handling is added or removed, since
+    // that changes the accessibility role.
+    (previous.onNodePress === undefined) === (next.onNodePress === undefined)
+  );
+}
+
+export const GraphNodes = memo(GraphNodesComponent, graphNodesPropsEqual);
 
 const styles = StyleSheet.create({
   box: {

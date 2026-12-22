@@ -534,8 +534,46 @@ describe('NetworkGraph rendering', () => {
     expect(byType(root, 'Text').map(textOf)).toEqual(['Alpha', 'Beta', 'c']);
   });
 
-  it('skips invalid nodes and edges and falls back to node ids as labels', () => {
-    const messyNodes = [
+  it('applies a native layer transform only in transform viewport mode', () => {
+    const projected = renderGraph({
+      nodes: basicNodes,
+      edges: basicEdges,
+      width: 300,
+      height: 400,
+      animate: false,
+      testID: 'mode',
+    });
+    expect(
+      byType(asJson(projected), 'View').some(
+        (node) => node.props.testID === 'mode-node-layer',
+      ),
+    ).toBe(false);
+
+    const transformed = renderGraph({
+      nodes: basicNodes,
+      edges: basicEdges,
+      width: 300,
+      height: 400,
+      animate: false,
+      viewportMode: 'transform',
+      testID: 'mode',
+    });
+    const layer = byType(asJson(transformed), 'View').find(
+      (node) => node.props.testID === 'mode-node-layer',
+    )!;
+    expect(flattenStyle(layer.props.style).transform).toEqual([
+      { translateX: 0 },
+      { translateY: 0 },
+      { scale: 1 },
+    ]);
+    // Dots keep graph coordinates inside the layer.
+    expect(dotStyle(transformed, 'mode', 'a')).toMatchObject({
+      width: 16,
+      height: 16,
+    });
+  });
+
+  it('skips invalid nodes and edges and falls back to node ids as labels', () => {    const messyNodes = [
       { id: 'a', label: 'A' },
       { id: 'b' },
       { id: 'a', label: 'Duplicate' },
