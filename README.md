@@ -6,8 +6,6 @@
 
 Built for Expo and bare React Native. Native views and SVG under the hood: no WebView, no web runtime, no native modules of our own.
 
-> **Status: `0.1.0` released.** Milestones 1–7 are done: data model, deterministic force engine, SVG renderer, interactions, developer experience (force/theme presets, `renderNode`, long-press and drag lifecycle events), CI and the first npm publish. The `example/` Expo app demos everything.
-
 ![The example app: a 24-node network graph on Android](https://raw.githubusercontent.com/Vishalkirthik-TV/rn-network-graph/main/docs/demo.png)
 
 ## Quick start
