@@ -6,7 +6,7 @@
 
 Built for Expo and bare React Native. Native views and SVG under the hood: no WebView, no web runtime, no native modules of our own.
 
-> **Status: pre-release.** Milestones 1–6 are done: data model, deterministic force engine, SVG renderer, interactions, and developer experience (force/theme presets, `renderNode`, long-press and drag lifecycle events). The `example/` Expo app demos all of it. Milestone 7 (release tooling, CI and npm publish) is in progress; nothing is published to npm yet.
+> **Status: `0.1.0` released.** Milestones 1–7 are done: data model, deterministic force engine, SVG renderer, interactions, developer experience (force/theme presets, `renderNode`, long-press and drag lifecycle events), CI and the first npm publish. The `example/` Expo app demos everything.
 
 ## Quick start
 
@@ -299,7 +299,7 @@ The renderer and interaction layer are tuned so that graphs of a few hundred nod
 - [x] **Milestone 4** — SVG rendering (`<NetworkGraph />`: dots, labels, edges, arrowheads, theme, animation)
 - [x] **Milestone 5** — Interactions (pan, zoom, drag, tap)
 - [x] **Milestone 6** — Developer experience (custom nodes, events, presets)
-- [ ] **Milestone 7** — Open-source release (docs, CI, npm)
+- [x] **Milestone 7** — Open-source release (docs, CI, npm)
 
 ## Development
 
