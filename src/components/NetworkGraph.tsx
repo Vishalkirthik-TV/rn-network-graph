@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
 import Svg from 'react-native-svg';
@@ -253,7 +253,7 @@ export function NetworkGraph({
   style,
   testID,
 }: NetworkGraphProps) {
-  const resolvedTheme = resolveNetworkGraphTheme(theme);
+  const resolvedTheme = useMemo(() => resolveNetworkGraphTheme(theme), [theme]);
   const explicitWidth = positiveFinite(width);
   const explicitHeight = positiveFinite(height);
   const needsMeasurement = explicitWidth === null || explicitHeight === null;

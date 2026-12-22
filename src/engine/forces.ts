@@ -36,21 +36,29 @@ export function applyRepulsion(
   const count = nodes.length;
   for (let i = 0; i < count; i += 1) {
     const a = nodes[i]!;
+    const aX = a.x;
+    const aY = a.y;
+    let aForceX = 0;
+    let aForceY = 0;
     for (let j = i + 1; j < count; j += 1) {
       const b = nodes[j]!;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
+      const dx = b.x - aX;
+      const dy = b.y - aY;
       if (dx === 0 && dy === 0) {
         // Coincident nodes get no direction from this formula; the collision
         // resolver separates them deterministically after integration.
         continue;
       }
       const weight = heat / (dx * dx + dy * dy + REPULSION_SOFTENING_SQUARED);
-      a.forceX -= dx * weight;
-      a.forceY -= dy * weight;
-      b.forceX += dx * weight;
-      b.forceY += dy * weight;
+      const fx = dx * weight;
+      const fy = dy * weight;
+      aForceX -= fx;
+      aForceY -= fy;
+      b.forceX += fx;
+      b.forceY += fy;
     }
+    a.forceX += aForceX;
+    a.forceY += aForceY;
   }
 }
 

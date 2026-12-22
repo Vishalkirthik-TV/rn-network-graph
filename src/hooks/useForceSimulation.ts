@@ -113,16 +113,20 @@ export function useForceSimulation({
 
       if (animateRef.current) {
         if (simulation.active) {
+          // The scheduled frame ticks the simulation and renders once, so
+          // consecutive gesture events within a frame collapse into a single
+          // render. If nothing is animating, render the mutation directly.
           scheduleFrame();
+        } else {
+          forceRender();
         }
       } else {
         cancelFrame();
         while (simulation.active) {
           simulation.tick(64);
         }
+        forceRender();
       }
-
-      forceRender();
     },
     [simulation, scheduleFrame, cancelFrame],
   );

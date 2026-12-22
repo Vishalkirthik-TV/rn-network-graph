@@ -1,3 +1,5 @@
+import { memo, useCallback, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { projectNode } from '../gestures/viewport';
 import type { GraphViewport } from '../gestures/viewport';
@@ -28,6 +30,122 @@ function resolveNodeLabel(node: SimulationNode): string {
   return typeof label === 'string' && label.trim().length > 0 ? label : node.id;
 }
 
+interface NodeDotProps {
+  id: string;
+  graphNode: GraphNode;
+  /** Screen-space centre and radius, already through the viewport. */
+  x: number;
+  y: number;
+  radius: number;
+  label: string;
+  color: string;
+  onPress?: (node: GraphNode) => void;
+  testID?: string;
+}
+
+/**
+ * One node dot. Memoised on its projected position so that, when only a few
+ * nodes move (dragging one node, for example), every other dot skips
+ * rendering completely. Position is applied with a transform instead of
+ * `left`/`top` so moving a dot does not trigger layout on the native side.
+ */
+const NodeDot = memo(function NodeDot({
+  id,
+  graphNode,
+  x,
+  y,
+  radius,
+  label,
+  color,
+  onPress,
+  testID,
+}: NodeDotProps) {
+  const diameter = radius * 2;
+  return (
+    <View
+      pointerEvents="none"
+      accessible
+      accessibilityRole={onPress ? 'button' : 'image'}
+      accessibilityLabel={`${label} node`}
+      onAccessibilityTap={onPress ? () => onPress(graphNode) : undefined}
+      testID={testID ? `${testID}-node-${id}` : undefined}
+      style={[
+        styles.dot,
+        {
+          width: diameter,
+          height: diameter,
+          borderRadius: radius,
+          backgroundColor: color,
+          transform: [
+            { translateX: x - radius },
+            { translateY: y - radius },
+          ],
+        },
+      ]}
+    />
+  );
+});
+
+interface NodeLabelProps {
+  label: string;
+  /** Screen-space centre and radius, already through the viewport. */
+  x: number;
+  y: number;
+  radius: number;
+  fontSize: number;
+  viewportWidth: number;
+  color: string;
+}
+
+/** One node label, memoised like {@link NodeDot}. */
+const NodeLabel = memo(function NodeLabel({
+  label,
+  x,
+  y,
+  radius,
+  fontSize,
+  viewportWidth,
+  color,
+}: NodeLabelProps) {
+  const layout = computeNodeLabelLayout({
+    x,
+    y,
+    radius,
+    label,
+    fontSize,
+    viewportWidth,
+  });
+  if (layout.width <= 0) {
+    return null;
+  }
+
+  return (
+    <Text
+      pointerEvents="none"
+      accessible={false}
+      importantForAccessibility="no"
+      numberOfLines={1}
+      ellipsizeMode="tail"
+      style={[
+        styles.label,
+        {
+          width: layout.width,
+          lineHeight: layout.lineHeight,
+          fontSize,
+          textAlign: layout.textAlign,
+          color,
+          transform: [
+            { translateX: layout.left },
+            { translateY: layout.top },
+          ],
+        },
+      ]}
+    >
+      {label}
+    </Text>
+  );
+});
+
 /**
  * Renders nodes as native views: a small coloured dot per node plus an
  * optional text label sitting beside it (flipping side near the right edge).
@@ -48,82 +166,54 @@ export function GraphNodes({
       : 1;
   const labelFontSize = theme.labelFontSize * scale;
 
+  // Keep one stable callback so inline `onNodePress` props on the parent do
+  // not invalidate every memoised dot when the parent re-renders.
+  const pressRef = useRef(onNodePress);
+  pressRef.current = onNodePress;
+  const handlePress = useCallback((node: GraphNode) => {
+    pressRef.current?.(node);
+  }, []);
+  const pressHandler = onNodePress ? handlePress : undefined;
+
+  const dots: ReactNode[] = [];
+  const labels: ReactNode[] = [];
+  for (const node of nodes) {
+    const projected = projectNode(node, viewport);
+    const label = resolveNodeLabel(node);
+    dots.push(
+      <NodeDot
+        key={`dot-${node.id}`}
+        id={node.id}
+        graphNode={node.graphNode}
+        x={projected.x}
+        y={projected.y}
+        radius={projected.radius}
+        label={label}
+        color={resolveNodeColor(node.graphNode.color, theme.node)}
+        onPress={pressHandler}
+        testID={testID}
+      />,
+    );
+    if (showLabels) {
+      labels.push(
+        <NodeLabel
+          key={`label-${node.id}`}
+          label={label}
+          x={projected.x}
+          y={projected.y}
+          radius={projected.radius}
+          fontSize={labelFontSize}
+          viewportWidth={width}
+          color={theme.label}
+        />,
+      );
+    }
+  }
+
   return (
     <>
-      {nodes.map((node) => {
-        const label = resolveNodeLabel(node);
-        const projected = projectNode(node, viewport);
-        const radius = projected.radius;
-        const diameter = radius * 2;
-        const color = resolveNodeColor(node.graphNode.color, theme.node);
-
-        return (
-          <View
-            key={`dot-${node.id}`}
-            pointerEvents="none"
-            accessible
-            accessibilityRole={onNodePress ? 'button' : 'image'}
-            accessibilityLabel={`${label} node`}
-            onAccessibilityTap={
-              onNodePress ? () => onNodePress(node.graphNode) : undefined
-            }
-            testID={testID ? `${testID}-node-${node.id}` : undefined}
-            style={[
-              styles.dot,
-              {
-                left: projected.x - radius,
-                top: projected.y - radius,
-                width: diameter,
-                height: diameter,
-                borderRadius: radius,
-                backgroundColor: color,
-              },
-            ]}
-          />
-        );
-      })}
-      {showLabels
-        ? nodes.map((node) => {
-            const label = resolveNodeLabel(node);
-            const projected = projectNode(node, viewport);
-            const layout = computeNodeLabelLayout({
-              x: projected.x,
-              y: projected.y,
-              radius: projected.radius,
-              label,
-              fontSize: labelFontSize,
-              viewportWidth: width,
-            });
-            if (layout.width <= 0) {
-              return null;
-            }
-
-            return (
-              <Text
-                key={`label-${node.id}`}
-                pointerEvents="none"
-                accessible={false}
-                importantForAccessibility="no"
-                numberOfLines={1}
-                ellipsizeMode="tail"
-                style={[
-                  styles.label,
-                  {
-                    left: layout.left,
-                    top: layout.top,
-                    width: layout.width,
-                    lineHeight: layout.lineHeight,
-                    fontSize: labelFontSize,
-                    textAlign: layout.textAlign,
-                    color: theme.label,
-                  },
-                ]}
-              >
-                {label}
-              </Text>
-            );
-          })
-        : null}
+      {dots}
+      {labels}
     </>
   );
 }
@@ -131,9 +221,13 @@ export function GraphNodes({
 const styles = StyleSheet.create({
   dot: {
     position: 'absolute',
+    left: 0,
+    top: 0,
   },
   label: {
     position: 'absolute',
+    left: 0,
+    top: 0,
     fontWeight: '500',
     includeFontPadding: false,
     textShadowColor: 'rgba(0, 0, 0, 0.85)',

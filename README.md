@@ -231,6 +231,15 @@ TypeScript · React Native · `react-native-svg` (peer dependency) · Jest · Ex
 
 Runtime dependencies: none of our own. `react`, `react-native` and `react-native-svg` are peer dependencies.
 
+### Performance
+
+The renderer and interaction layer are tuned so that graphs of a few hundred nodes stay responsive on phones:
+
+- **Batched SVG edges** — all edge lines that share a colour are merged into one `<Path>`, and arrowheads into another. With the default theme the whole edge layer is two SVG elements no matter how many edges there are. Edge label pills are drawn on top.
+- **Memoised node views** — each dot and label is memoised on its projected screen position, and moving nodes only update a `transform` (no layout pass). While dragging one node, unchanged nodes skip re-rendering.
+- **Frame-coalesced interactions** — pan and pinch updates are committed at most once per animation frame, and live drag ticks render through the same frame as the gesture update. Several touch events arriving in one frame result in one render. The final position is still flushed immediately when the gesture ends.
+- **Grid collision solver** — overlap resolution uses a spatial hash grid that moves with nodes, so each pass is near-linear instead of comparing every pair. Repulsion also keeps one node's force accumulation local instead of writing to it on every pair.
+
 ## Roadmap
 
 - [x] **Milestone 1** — Project foundation, package exports, peer dependencies, Expo example

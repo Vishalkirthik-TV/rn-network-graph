@@ -106,6 +106,25 @@ function flattenStyle(style: unknown): Record<string, any> {
   return {};
 }
 
+function positionOf(style: Record<string, any>): { x: number; y: number } {
+  let x = 0;
+  let y = 0;
+  const transform = style.transform;
+  if (Array.isArray(transform)) {
+    for (const entry of transform) {
+      if (entry && typeof entry === 'object') {
+        if (typeof entry.translateX === 'number') {
+          x += entry.translateX;
+        }
+        if (typeof entry.translateY === 'number') {
+          y += entry.translateY;
+        }
+      }
+    }
+  }
+  return { x, y };
+}
+
 interface DotInfo {
   left: number;
   top: number;
@@ -129,8 +148,9 @@ function dotInfo(
     throw new Error(`Missing dot for node ${id}`);
   }
   const style = flattenStyle(dot.props.style);
-  const left = style.left as number;
-  const top = style.top as number;
+  const position = positionOf(style);
+  const left = position.x;
+  const top = position.y;
   const width = style.width as number;
   const height = style.height as number;
   return {
@@ -142,6 +162,39 @@ function dotInfo(
     y: top + height / 2,
     radius: width / 2,
   };
+}
+
+interface EdgeLine {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  strokeWidth: number;
+  stroke: string;
+}
+
+/** Extracts the individual line segments from the batched edge `<Path>`s. */
+function edgeLines(renderer: TestRenderer.ReactTestRenderer): EdgeLine[] {
+  const lines: EdgeLine[] = [];
+  for (const path of byType(asJson(renderer), 'Path')) {
+    if (path.props.fill !== 'none' || typeof path.props.d !== 'string') {
+      continue;
+    }
+    const pattern =
+      /M (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?) L (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(path.props.d)) !== null) {
+      lines.push({
+        x1: Number(match[1]),
+        y1: Number(match[2]),
+        x2: Number(match[3]),
+        y2: Number(match[4]),
+        strokeWidth: path.props.strokeWidth,
+        stroke: path.props.stroke,
+      });
+    }
+  }
+  return lines;
 }
 
 function surfaceOf(
@@ -492,9 +545,9 @@ describe('NetworkGraph pan and zoom', () => {
     });
     const beforeA = dotInfo(renderer, 'pan', 'a');
     const beforeB = dotInfo(renderer, 'pan', 'b');
-    const beforeLine = byType(asJson(renderer), 'Line')[0]!.props;
-    const beforeLabel = flattenStyle(
-      byType(asJson(renderer), 'Text')[0]!.props.style,
+    const beforeLine = edgeLines(renderer)[0]!;
+    const beforeLabel = positionOf(
+      flattenStyle(byType(asJson(renderer), 'Text')[0]!.props.style),
     );
 
     grantTouch(renderer, 'pan', BACKGROUND);
@@ -519,13 +572,19 @@ describe('NetworkGraph pan and zoom', () => {
     expect(onViewportChange).not.toHaveBeenCalled();
     expect(dotInfo(renderer, 'pan', 'a').x).toBeCloseTo(beforeA.x, 6);
 
-    // Subsequent movement pans by the delta from the anchor.
+    // Subsequent movement pans by the delta from the anchor. The new
+    // viewport is committed on the next animation frame so fast touch streams
+    // cannot queue more than one render per frame.
     moveTouches(
       renderer,
       'pan',
       [{ id: 1, x: BACKGROUND.x + 30, y: BACKGROUND.y + 20 }],
       { id: 1, x: BACKGROUND.x + 30, y: BACKGROUND.y + 20 },
     );
+    expect(pendingFrames()).toBe(1);
+    expect(onViewportChange).not.toHaveBeenCalled();
+    flushFrame();
+    expect(pendingFrames()).toBe(0);
     expect(onViewportChange).toHaveBeenCalledTimes(1);
     expect(onViewportChange).toHaveBeenLastCalledWith({
       x: 20,
@@ -542,18 +601,18 @@ describe('NetworkGraph pan and zoom', () => {
     expect(afterA.width).toBe(beforeA.width);
     expect(afterB.width).toBe(beforeB.width);
 
-    const afterLine = byType(asJson(renderer), 'Line')[0]!.props;
+    const afterLine = edgeLines(renderer)[0]!;
     expect(afterLine.x1).toBeCloseTo(beforeLine.x1 + 20, 6);
     expect(afterLine.y1).toBeCloseTo(beforeLine.y1 + 10, 6);
     expect(afterLine.x2).toBeCloseTo(beforeLine.x2 + 20, 6);
     expect(afterLine.y2).toBeCloseTo(beforeLine.y2 + 10, 6);
     expect(afterLine.strokeWidth).toBeCloseTo(1.25, 6);
 
-    const afterLabel = flattenStyle(
-      byType(asJson(renderer), 'Text')[0]!.props.style,
+    const afterLabel = positionOf(
+      flattenStyle(byType(asJson(renderer), 'Text')[0]!.props.style),
     );
-    expect(afterLabel.left).toBeCloseTo(beforeLabel.left + 20, 6);
-    expect(afterLabel.top).toBeCloseTo(beforeLabel.top + 10, 6);
+    expect(afterLabel.x).toBeCloseTo(beforeLabel.x + 20, 6);
+    expect(afterLabel.y).toBeCloseTo(beforeLabel.y + 10, 6);
 
     moveTouches(
       renderer,
@@ -561,19 +620,114 @@ describe('NetworkGraph pan and zoom', () => {
       [{ id: 1, x: BACKGROUND.x + 40, y: BACKGROUND.y + 40 }],
       { id: 1, x: BACKGROUND.x + 40, y: BACKGROUND.y + 40 },
     );
+    flushFrame();
     expect(onViewportChange).toHaveBeenLastCalledWith({
       x: 30,
       y: 30,
       scale: 1,
     });
 
+    // Several touch moves within one display frame coalesce into a single
+    // commit carrying the newest viewport.
+    moveTouches(
+      renderer,
+      'pan',
+      [{ id: 1, x: BACKGROUND.x + 50, y: BACKGROUND.y + 45 }],
+      { id: 1, x: BACKGROUND.x + 50, y: BACKGROUND.y + 45 },
+    );
+    moveTouches(
+      renderer,
+      'pan',
+      [{ id: 1, x: BACKGROUND.x + 60, y: BACKGROUND.y + 50 }],
+      { id: 1, x: BACKGROUND.x + 60, y: BACKGROUND.y + 50 },
+    );
+    expect(pendingFrames()).toBe(1);
+    expect(onViewportChange).toHaveBeenCalledTimes(2);
+    flushFrame();
+    expect(pendingFrames()).toBe(0);
+    expect(onViewportChange).toHaveBeenCalledTimes(3);
+    expect(onViewportChange).toHaveBeenLastCalledWith({
+      x: 50,
+      y: 40,
+      scale: 1,
+    });
+
     releaseTouch(renderer, 'pan', {
       id: 1,
-      x: BACKGROUND.x + 40,
-      y: BACKGROUND.y + 40,
+      x: BACKGROUND.x + 60,
+      y: BACKGROUND.y + 50,
     });
     expect(onBackgroundPress).not.toHaveBeenCalled();
     expect(pendingFrames()).toBe(0);
+  });
+
+  it('flushes a pending viewport immediately when the gesture ends', () => {
+    const onViewportChange = jest.fn();
+    const renderer = renderGraph({
+      nodes: graphNodes,
+      edges: graphEdges,
+      width: 300,
+      height: 200,
+      animate: false,
+      onViewportChange,
+      testID: 'flush',
+    });
+    const beforeA = dotInfo(renderer, 'flush', 'a');
+
+    // Release: the last movement before lifting is applied even if no frame
+    // has run since it arrived.
+    grantTouch(renderer, 'flush', BACKGROUND);
+    moveTouches(
+      renderer,
+      'flush',
+      [{ id: 1, x: BACKGROUND.x + 10, y: BACKGROUND.y + 10 }],
+      { id: 1, x: BACKGROUND.x + 10, y: BACKGROUND.y + 10 },
+    );
+    moveTouches(
+      renderer,
+      'flush',
+      [{ id: 1, x: BACKGROUND.x + 30, y: BACKGROUND.y + 15 }],
+      { id: 1, x: BACKGROUND.x + 30, y: BACKGROUND.y + 15 },
+    );
+    expect(pendingFrames()).toBe(1);
+    expect(onViewportChange).not.toHaveBeenCalled();
+    releaseTouch(renderer, 'flush', {
+      id: 1,
+      x: BACKGROUND.x + 30,
+      y: BACKGROUND.y + 15,
+    });
+    expect(pendingFrames()).toBe(0);
+    expect(onViewportChange).toHaveBeenCalledTimes(1);
+    expect(onViewportChange).toHaveBeenLastCalledWith({
+      x: 20,
+      y: 5,
+      scale: 1,
+    });
+    expect(dotInfo(renderer, 'flush', 'a').x).toBeCloseTo(beforeA.x + 20, 6);
+
+    // Termination: a pending pan is flushed too, and no tap fires.
+    grantTouch(renderer, 'flush', { id: 1, x: 12, y: 12 });
+    moveTouches(
+      renderer,
+      'flush',
+      [{ id: 1, x: 22, y: 22 }],
+      { id: 1, x: 22, y: 22 },
+    );
+    moveTouches(
+      renderer,
+      'flush',
+      [{ id: 1, x: 32, y: 27 }],
+      { id: 1, x: 32, y: 27 },
+    );
+    expect(pendingFrames()).toBe(1);
+    terminateTouch(renderer, 'flush');
+    expect(pendingFrames()).toBe(0);
+    expect(onViewportChange).toHaveBeenCalledTimes(2);
+    expect(onViewportChange).toHaveBeenLastCalledWith({
+      x: 30,
+      y: 10,
+      scale: 1,
+    });
   });
 
   it('pinch-zooms around the fingers, scales nodes and edges and clamps zoom', () => {
@@ -592,7 +746,7 @@ describe('NetworkGraph pan and zoom', () => {
       testID: 'zoom',
     });
     const beforeA = dotInfo(renderer, 'zoom', 'a');
-    const beforeLine = byType(asJson(renderer), 'Line')[0]!.props;
+    const beforeLine = edgeLines(renderer)[0]!;
     const beforePill = byType(asJson(renderer), 'Rect')[0]!.props;
 
     const p1: TouchPoint = { id: 1, x: 100, y: 200 };
@@ -610,6 +764,7 @@ describe('NetworkGraph pan and zoom', () => {
       ],
       { id: 2, x: 250, y: 200 },
     );
+    flushFrame();
     expect(onViewportChange).toHaveBeenCalledTimes(1);
     expect(onViewportChange).toHaveBeenLastCalledWith({
       x: -150,
@@ -623,11 +778,12 @@ describe('NetworkGraph pan and zoom', () => {
     expect(afterA.width).toBeCloseTo(beforeA.width * 2, 6);
     expect(afterA.width).toBeCloseTo(32, 6);
 
-    const zoomedLine = byType(asJson(renderer), 'Line')[0]!.props;
-    expect(zoomedLine.x1).toBeCloseTo(beforeLine.x1 * 2 - 150, 6);
-    expect(zoomedLine.y1).toBeCloseTo(beforeLine.y1 * 2 - 200, 6);
-    expect(zoomedLine.x2).toBeCloseTo(beforeLine.x2 * 2 - 150, 6);
-    expect(zoomedLine.y2).toBeCloseTo(beforeLine.y2 * 2 - 200, 6);
+    const zoomedLine = edgeLines(renderer)[0]!;
+    // Batched edge paths round coordinates to 2 decimals.
+    expect(zoomedLine.x1).toBeCloseTo(beforeLine.x1 * 2 - 150, 1);
+    expect(zoomedLine.y1).toBeCloseTo(beforeLine.y1 * 2 - 200, 1);
+    expect(zoomedLine.x2).toBeCloseTo(beforeLine.x2 * 2 - 150, 1);
+    expect(zoomedLine.y2).toBeCloseTo(beforeLine.y2 * 2 - 200, 1);
     expect(zoomedLine.strokeWidth).toBeCloseTo(2.5, 6);
 
     const zoomedLabel = byType(asJson(renderer), 'SvgText')[0]!;
@@ -659,6 +815,7 @@ describe('NetworkGraph pan and zoom', () => {
       ],
       { id: 1, x: 140, y: 200 },
     );
+    flushFrame();
     expect(onViewportChange).toHaveBeenCalledTimes(2);
     expect(onViewportChange).toHaveBeenLastCalledWith({
       x: 0,
@@ -706,6 +863,7 @@ describe('NetworkGraph pan and zoom', () => {
       ],
       { id: 1, x: 130, y: 210 },
     );
+    flushFrame();
     expect(onViewportChange).toHaveBeenLastCalledWith({
       x: 30,
       y: 10,
@@ -745,6 +903,7 @@ describe('NetworkGraph pan and zoom', () => {
       [{ id: 2, x: 230, y: 220 }],
       { id: 2, x: 230, y: 220 },
     );
+    flushFrame();
     expect(onViewportChange).toHaveBeenLastCalledWith({
       x: 30,
       y: 20,
@@ -819,11 +978,11 @@ describe('NetworkGraph node dragging', () => {
     expect(Math.hypot(bAfter.x - b0.x, bAfter.y - b0.y)).toBeGreaterThan(1);
 
     // The edge follows the moved endpoint.
-    const line = byType(asJson(renderer), 'Line')[0]!.props;
-    expect(line.x1).toBeCloseTo(aAfter.x, 6);
-    expect(line.y1).toBeCloseTo(aAfter.y, 6);
-    expect(line.x2).toBeCloseTo(bAfter.x, 6);
-    expect(line.y2).toBeCloseTo(bAfter.y, 6);
+    const line = edgeLines(renderer)[0]!;
+    expect(line.x1).toBeCloseTo(aAfter.x, 1);
+    expect(line.y1).toBeCloseTo(aAfter.y, 1);
+    expect(line.x2).toBeCloseTo(bAfter.x, 1);
+    expect(line.y2).toBeCloseTo(bAfter.y, 1);
 
     // Hit testing uses the new pinned position for later taps.
     tapAt(renderer, 'drag', aAfter.x, aAfter.y);
@@ -853,13 +1012,14 @@ describe('NetworkGraph node dragging', () => {
     const first: TouchPoint = { id: 1, x: a0.x + 36, y: a0.y + 18 };
     moveTouches(renderer, 'live-drag', [first], first);
 
+    // The move is applied on the next animation frame alongside the tick, so
+    // the node follows the finger and neighbours respond in one render.
+    expect(pendingFrames()).toBe(1);
+    expect(dotInfo(renderer, 'live-drag', 'a').x).toBeCloseTo(a0.x, 6);
+    flushFrame();
     const midDragA = dotInfo(renderer, 'live-drag', 'a');
     expect(midDragA.x).toBeCloseTo(a0.x + 36, 6);
     expect(midDragA.y).toBeCloseTo(a0.y + 18, 6);
-    expect(pendingFrames()).toBe(1);
-
-    // Let the layout tick: the neighbour responds, the dragged node stays put.
-    flushFrame();
     const bAfterTick = dotInfo(renderer, 'live-drag', 'b');
     expect(
       Math.hypot(bAfterTick.x - b0.x, bAfterTick.y - b0.y),
@@ -870,8 +1030,10 @@ describe('NetworkGraph node dragging', () => {
     // Moving again follows the finger and keeps the simulation warm.
     const second: TouchPoint = { id: 1, x: a0.x + 50, y: a0.y + 30 };
     moveTouches(renderer, 'live-drag', [second], second);
-    expect(dotInfo(renderer, 'live-drag', 'a').x).toBeCloseTo(a0.x + 50, 6);
     expect(pendingFrames()).toBeGreaterThan(0);
+    flushFrame();
+    expect(dotInfo(renderer, 'live-drag', 'a').x).toBeCloseTo(a0.x + 50, 6);
+    expect(dotInfo(renderer, 'live-drag', 'a').y).toBeCloseTo(a0.y + 30, 6);
 
     endTouch(renderer, 'live-drag', [], second);
     releaseTouch(renderer, 'live-drag', second);
@@ -1026,6 +1188,7 @@ describe('NetworkGraph interaction flags', () => {
       ],
       { id: 2, x: 240, y: 200 },
     );
+    flushFrame();
     expect(onViewportChange).toHaveBeenCalledTimes(1);
     expect(onViewportChange).toHaveBeenLastCalledWith({
       x: -30,
@@ -1070,6 +1233,7 @@ describe('NetworkGraph interaction flags', () => {
       [{ id: 1, x: a0.x + 40, y: a0.y + 10 }],
       { id: 1, x: a0.x + 40, y: a0.y + 10 },
     );
+    flushFrame();
     expect(onViewportChange).toHaveBeenCalledTimes(1);
     expect(onViewportChange).toHaveBeenLastCalledWith({
       x: 20,
@@ -1100,6 +1264,7 @@ describe('NetworkGraph interaction flags', () => {
       { id: 1, x: 120, y: 210 },
     );
     // Midpoint moved by (+20, +10); distance is unchanged (100 -> 100).
+    flushFrame();
     expect(onViewportChange).toHaveBeenCalledTimes(2);
     expect(onViewportChange).toHaveBeenLastCalledWith({
       x: 40,
@@ -1158,6 +1323,6 @@ describe('NetworkGraph interaction flags', () => {
     });
     expect(findSurface(renderer, 'static')).toBeUndefined();
     expect(dotInfo(renderer, 'static', 'a').width).toBe(16);
-    expect(byType(asJson(renderer), 'Line')).toHaveLength(1);
+    expect(edgeLines(renderer)).toHaveLength(1);
   });
 });

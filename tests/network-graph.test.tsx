@@ -97,6 +97,55 @@ function textOf(node: JsonNode): string {
     .join('');
 }
 
+interface LineSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  strokeWidth: number;
+  stroke: string;
+}
+
+/**
+ * Every edge line is drawn as an `M x1 y1 L x2 y2` command inside a batched
+ * `<Path>`; this extracts each segment along with the drawing props of the
+ * path it belongs to.
+ */
+function edgeLineSegments(root: JsonNode): LineSegment[] {
+  const segments: LineSegment[] = [];
+  for (const path of byType(root, 'Path')) {
+    if (path.props.fill !== 'none' || typeof path.props.d !== 'string') {
+      continue;
+    }
+    const pattern =
+      /M (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?) L (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(path.props.d)) !== null) {
+      segments.push({
+        x1: Number(match[1]),
+        y1: Number(match[2]),
+        x2: Number(match[3]),
+        y2: Number(match[4]),
+        strokeWidth: path.props.strokeWidth,
+        stroke: path.props.stroke,
+      });
+    }
+  }
+  return segments;
+}
+
+function linePaths(root: JsonNode): JsonNode[] {
+  return byType(root, 'Path').filter(
+    (path) => path.props.fill === 'none' && typeof path.props.d === 'string',
+  );
+}
+
+function arrowPaths(root: JsonNode): JsonNode[] {
+  return byType(root, 'Path').filter(
+    (path) => path.props.fill !== 'none' && typeof path.props.d === 'string',
+  );
+}
+
 function flattenStyle(style: unknown): Record<string, any> {
   if (Array.isArray(style)) {
     const result: Record<string, any> = {};
@@ -111,6 +160,26 @@ function flattenStyle(style: unknown): Record<string, any> {
     return style as Record<string, any>;
   }
   return {};
+}
+
+/** Reads the translation component from a flattenStyle'd transform list. */
+function positionOf(style: Record<string, any>): { x: number; y: number } {
+  let x = 0;
+  let y = 0;
+  const transform = style.transform;
+  if (Array.isArray(transform)) {
+    for (const entry of transform) {
+      if (entry && typeof entry === 'object') {
+        if (typeof entry.translateX === 'number') {
+          x += entry.translateX;
+        }
+        if (typeof entry.translateY === 'number') {
+          y += entry.translateY;
+        }
+      }
+    }
+  }
+  return { x, y };
 }
 
 function dotStyle(
@@ -135,10 +204,10 @@ function snapshotPositions(
   for (const node of byType(root, 'View')) {
     const id = node.props.testID;
     if (typeof id === 'string' && id.startsWith(prefix)) {
-      const style = flattenStyle(node.props.style);
+      const position = positionOf(flattenStyle(node.props.style));
       positions[id.slice(prefix.length)] = {
-        left: style.left,
-        top: style.top,
+        left: position.x,
+        top: position.y,
       };
     }
   }
@@ -153,8 +222,9 @@ function expectPositions(
   for (const node of expected) {
     const style = dotStyle(renderer, testID, node.id);
     expect(style).toBeDefined();
-    expect((style!.left as number) + node.radius).toBeCloseTo(node.x, 6);
-    expect((style!.top as number) + node.radius).toBeCloseTo(node.y, 6);
+    const position = positionOf(style!);
+    expect(position.x + node.radius).toBeCloseTo(node.x, 6);
+    expect(position.y + node.radius).toBeCloseTo(node.y, 6);
   }
 }
 
@@ -237,7 +307,7 @@ describe('NetworkGraph rendering', () => {
       top: 0,
     });
 
-    const lines = byType(root, 'Line');
+    const lines = linePaths(root);
     expect(lines).toHaveLength(2);
     expect(lines[0]!.props).toMatchObject({
       stroke: '#7C8DA6',
@@ -246,12 +316,14 @@ describe('NetworkGraph rendering', () => {
       strokeLinecap: 'round',
     });
     expect(lines[1]!.props.stroke).toBe('#00FF00');
+    const segments = edgeLineSegments(root);
+    expect(segments).toHaveLength(2);
     for (const key of ['x1', 'y1', 'x2', 'y2'] as const) {
-      expect(typeof lines[0]!.props[key]).toBe('number');
-      expect(Number.isFinite(lines[0]!.props[key])).toBe(true);
+      expect(typeof segments[0]![key]).toBe('number');
+      expect(Number.isFinite(segments[0]![key])).toBe(true);
     }
 
-    const arrows = byType(root, 'Path');
+    const arrows = arrowPaths(root);
     expect(arrows).toHaveLength(1);
     expect(arrows[0]!.props).toMatchObject({
       fill: '#00FF00',
@@ -320,7 +392,8 @@ describe('NetworkGraph rendering', () => {
         fontSize: 11,
         fontWeight: '500',
       });
-      expect(style.left).toBeGreaterThanOrEqual(0);
+      const position = positionOf(style);
+      expect(position.x).toBeGreaterThanOrEqual(0);
       expect(style.width).toBeGreaterThan(0);
       expect(label.props).toMatchObject({
         numberOfLines: 1,
@@ -368,7 +441,7 @@ describe('NetworkGraph rendering', () => {
       backgroundColor: '#FF0000',
     });
 
-    const lines = byType(root, 'Line');
+    const lines = linePaths(root);
     expect(lines[0]!.props).toMatchObject({
       stroke: '#445566',
       strokeOpacity: 0.5,
@@ -422,7 +495,7 @@ describe('NetworkGraph rendering', () => {
       'messy-node-a',
       'messy-node-b',
     ]);
-    expect(byType(root, 'Line')).toHaveLength(1);
+    expect(edgeLineSegments(root)).toHaveLength(1);
     expect(byType(root, 'Text').map(textOf)).toEqual(['A', 'b']);
   });
 
@@ -438,7 +511,7 @@ describe('NetworkGraph rendering', () => {
     });
     const root = asJson(renderer);
 
-    expect(byType(root, 'Line')).toHaveLength(2);
+    expect(edgeLineSegments(root)).toHaveLength(2);
     expect(byType(root, 'Text')).toHaveLength(0);
     expect(byType(root, 'SvgText')).toHaveLength(0);
     expect(byType(root, 'Rect')).toHaveLength(0);
@@ -627,11 +700,11 @@ describe('NetworkGraph animation', () => {
     expect(pendingFrames()).toBe(1);
     const grownRoot = asJson(renderer);
     expect(dotStyle(renderer, 'live', 'c')).toBeDefined();
-    expect(byType(grownRoot, 'Line')).toHaveLength(2);
+    expect(edgeLineSegments(grownRoot)).toHaveLength(2);
 
     flushAllFrames();
     expect(pendingFrames()).toBe(0);
-    expect(byType(asJson(renderer), 'Line')).toHaveLength(2);
+    expect(edgeLineSegments(asJson(renderer))).toHaveLength(2);
     expect(dotStyle(renderer, 'live', 'a')).toBeDefined();
   });
 
@@ -645,7 +718,7 @@ describe('NetworkGraph animation', () => {
       testID: 'empty',
     });
     expect(pendingFrames()).toBe(0);
-    expect(byType(asJson(renderer), 'Line')).toHaveLength(0);
+    expect(edgeLineSegments(asJson(renderer))).toHaveLength(0);
     expect(byType(asJson(renderer), 'Text')).toHaveLength(0);
 
     updateGraph(renderer, {
@@ -748,12 +821,9 @@ describe('NetworkGraph measurement', () => {
 
     flushAllFrames();
     expect(pendingFrames()).toBe(0);
-    expect(dotStyle(renderer, 'measure-live', 'solo')).toMatchObject({
-      left: 94,
-      top: 144,
-      width: 12,
-      height: 12,
-    });
+    const soloStyle = dotStyle(renderer, 'measure-live', 'solo')!;
+    expect(soloStyle).toMatchObject({ width: 12, height: 12 });
+    expect(positionOf(soloStyle)).toEqual({ x: 94, y: 144 });
   });
 
   it('ignores invalid layout events and treats invalid sizes as missing', () => {

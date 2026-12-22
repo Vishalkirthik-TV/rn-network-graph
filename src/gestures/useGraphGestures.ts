@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { GestureResponderEvent } from 'react-native';
 import type { ForceSimulation } from '../engine/simulation';
 import type { NetworkGraphTheme } from '../renderer/theme';
@@ -219,19 +219,60 @@ export function useGraphGestures(
   const limits = resolveZoomLimits(minZoom, maxZoom);
   const [viewport, setViewport] = useState<GraphViewport>(IDENTITY_VIEWPORT);
   const viewportRef = useRef<GraphViewport>(viewport);
+  const pendingViewportRef = useRef<GraphViewport | null>(null);
+  const viewportFrameRef = useRef<number | null>(null);
+  const onViewportChangeRef = useRef(onViewportChange);
+  onViewportChangeRef.current = onViewportChange;
   const sessionRef = useRef<GestureSession | null>(null);
   if (sessionRef.current === null) {
     sessionRef.current = createSession();
   }
   const session = sessionRef.current;
 
+  const cancelViewportFrame = (): void => {
+    if (viewportFrameRef.current !== null) {
+      cancelAnimationFrame(viewportFrameRef.current);
+      viewportFrameRef.current = null;
+    }
+  };
+
+  /**
+   * Publishes the latest pending viewport to React and `onViewportChange`.
+   * Gesture events can arrive more than once per display frame; committing the
+   * viewport at most once per frame keeps panning and pinching smooth.
+   */
+  const commitPendingViewport = (): void => {
+    const pending = pendingViewportRef.current;
+    if (pending === null) {
+      return;
+    }
+    pendingViewportRef.current = null;
+    setViewport(pending);
+    onViewportChangeRef.current?.(pending);
+  };
+
+  const flushViewport = (): void => {
+    cancelViewportFrame();
+    commitPendingViewport();
+  };
+
+  useEffect(() => cancelViewportFrame, []);
+
   const applyViewport = (next: GraphViewport): void => {
     if (viewportsEqual(viewportRef.current, next)) {
       return;
     }
+    // `viewportRef` always holds the newest intended viewport so hit testing
+    // and gesture anchors stay exact even before the frame commits it.
     viewportRef.current = next;
-    setViewport(next);
-    onViewportChange?.(next);
+    pendingViewportRef.current = next;
+    if (viewportFrameRef.current !== null) {
+      return;
+    }
+    viewportFrameRef.current = requestAnimationFrame(() => {
+      viewportFrameRef.current = null;
+      commitPendingViewport();
+    });
   };
 
   const createPinchAnchor = (
@@ -505,6 +546,7 @@ export function useGraphGestures(
     if (!session.active) {
       return;
     }
+    flushViewport();
     const wasTap =
       session.mode === 'single' &&
       !session.moved &&
@@ -537,6 +579,7 @@ export function useGraphGestures(
     if (!session.active) {
       return;
     }
+    flushViewport();
     if (session.dragging) {
       finishDrag(session);
     }
