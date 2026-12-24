@@ -1,6 +1,6 @@
 {
   "name": "rn-network-graph",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Lightweight, force-directed network graph for React Native with a React Flow-like feel.",
   "keywords": [
     "react-native",

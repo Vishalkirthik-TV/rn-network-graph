@@ -6,6 +6,17 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.2]
+
+Documentation-only patch: no runtime changes.
+
+### Changed
+
+- Refreshed the README published to npm: removed the outdated `0.1.0`
+  release-status line so the page opens straight from the CI badge and
+  tagline to the demo screenshot.
+- Synced the `package-lock.json` root version with `package.json`.
+
 ## [0.1.1]
 
 Documentation-only patch: no runtime changes.
